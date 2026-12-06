@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GameState } from '@/game/types';
@@ -230,18 +230,30 @@ export function OceanShader({
     () => ({
       uTime: { value: 0 },
       uCameraPos: { value: new THREE.Vector3() },
-      uAstrolabePos: { value: astrolabePos.clone() },
-      uShoals: { value: shoals },
-      uShoalCount: { value: shoalCount },
+      uAstrolabePos: { value: new THREE.Vector3() },
+      uShoals: { value: Array.from({ length: MAX_SHOALS }, () => new THREE.Vector4(9999, 9999, 0.1, 0)) },
+      uShoalCount: { value: 0 },
       uGridStrength: { value: 0.18 },
-      uMapMinX: { value: bounds.minX },
-      uMapMaxX: { value: bounds.maxX },
-      uMapMinZ: { value: bounds.minZ },
-      uMapMaxZ: { value: bounds.maxZ },
+      uMapMinX: { value: -10 },
+      uMapMaxX: { value: 40 },
+      uMapMinZ: { value: -10 },
+      uMapMaxZ: { value: 30 },
       uCorridorOpen: { value: 0 },
     }),
-    [astrolabePos, bounds, shoalCount, shoals]
+    []
   );
+
+  useEffect(() => {
+    uniforms.uAstrolabePos.value.copy(astrolabePos);
+    uniforms.uShoalCount.value = shoalCount;
+    for (let i = 0; i < MAX_SHOALS; i++) {
+      uniforms.uShoals.value[i].copy(shoals[i]);
+    }
+    uniforms.uMapMinX.value = bounds.minX;
+    uniforms.uMapMaxX.value = bounds.maxX;
+    uniforms.uMapMinZ.value = bounds.minZ;
+    uniforms.uMapMaxZ.value = bounds.maxZ;
+  }, [uniforms, astrolabePos, bounds, shoalCount, shoals]);
 
   const corridorOpen =
     s.routeOpenRounds > 0 ||

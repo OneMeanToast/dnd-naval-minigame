@@ -308,6 +308,11 @@ function ConcordanceWarshipMesh({
   const brass = isWreck ? '#423a32' : '#c6994f';
   const glow = isWreck ? '#221512' : isCommand ? '#ffaa3b' : '#d67aff';
 
+  const hullLen = isCommand ? 1.62 : isHunter ? 1.24 : 1.44;
+  const hullWid = isCommand ? 0.68 : isHunter ? 0.56 : 0.56;
+  const hullGeo = useHullGeometry(hullLen, hullWid, isCommand ? 0.28 : 0.22);
+  const metalTex = useMemo(() => getAeorianMetalTexture(), []);
+
   if (isBattery) {
     return (
       <group>
@@ -347,11 +352,6 @@ function ConcordanceWarshipMesh({
       </group>
     );
   }
-
-  const hullLen = isCommand ? 1.62 : isHunter ? 1.24 : 1.44;
-  const hullWid = isCommand ? 0.68 : isHunter ? 0.56 : 0.56;
-  const hullGeo = useHullGeometry(hullLen, hullWid, isCommand ? 0.28 : 0.22);
-  const metalTex = useMemo(() => getAeorianMetalTexture(), []);
 
   return (
     <group scale={1.15}>

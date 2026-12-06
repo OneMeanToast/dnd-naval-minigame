@@ -15,19 +15,36 @@ import { CombatVFX } from '@/scene/CombatVFX';
 import { CameraRig } from '@/scene/CameraRig';
 
 class CanvasErrorBoundary extends Component<
-  { children: ReactNode },
-  { failed: boolean }
+  { children: ReactNode; resetKey: string },
+  { failed: boolean; message: string }
 > {
-  state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
+  state = { failed: false, message: '' };
+  static getDerivedStateFromError(error: Error) {
+    return { failed: true, message: error?.message ?? '' };
+  }
+  componentDidCatch(error: Error) {
+    console.error('Battlefield 3D error:', error);
+  }
+  componentDidUpdate(prevProps: { resetKey: string }) {
+    if (prevProps.resetKey !== this.props.resetKey && this.state.failed) {
+      this.setState({ failed: false, message: '' });
+    }
   }
   render() {
     return this.state.failed ? (
       <div className="canvas-fallback">
-        3D WebGL rendering is unavailable on this device. All naval command
-        orders remain accessible in the HUD panels. Enable hardware acceleration
-        or WebGL to restore the 3D sea view.
+        <div>
+          <p>
+            3D WebGL rendering encountered an error or is unavailable on this device. All
+            naval command orders remain accessible in the HUD panels.
+          </p>
+          <button
+            className="btn-brass sm"
+            onClick={() => this.setState({ failed: false, message: '' })}
+          >
+            Retry 3D View
+          </button>
+        </div>
       </div>
     ) : (
       this.props.children
@@ -108,7 +125,7 @@ export default function Battlefield(props: BattlefieldSceneProps) {
   );
 
   return (
-    <CanvasErrorBoundary>
+    <CanvasErrorBoundary resetKey={`${s.gameId}-${titleMode ? 'title' : 'play'}`}>
       <Canvas
         shadows
         dpr={[1, 1.5]}
@@ -197,7 +214,7 @@ export default function Battlefield(props: BattlefieldSceneProps) {
               hoveredHex.r === f.position.r;
             return (
               <ShipUnit
-                key={f.id}
+                key={`${s.scenarioId}-${f.id}-${f.faction}-${f.archetype}`}
                 f={f}
                 selected={!titleMode && selectedId === f.id}
                 isActive={!titleMode && s.activeFormationId === f.id}
