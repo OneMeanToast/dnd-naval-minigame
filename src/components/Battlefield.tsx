@@ -13,6 +13,7 @@ import { TacticalOverlays } from '@/scene/TacticalOverlays';
 import { ShipUnit } from '@/scene/ShipModels';
 import { CombatVFX } from '@/scene/CombatVFX';
 import { CameraRig } from '@/scene/CameraRig';
+import { PostAndEnvironment } from '@/scene/PostAndEnvironment';
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode; resetKey: string },
@@ -232,6 +233,8 @@ export default function Battlefield(props: BattlefieldSceneProps) {
           })}
 
           <CombatVFX vfxQueue={vfxQueue} reduced={reduced} />
+
+          <PostAndEnvironment reduced={reduced} />
 
           <CameraRig
             center={center}

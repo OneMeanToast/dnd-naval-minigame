@@ -3,7 +3,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seeded01 } from './sceneTypes';
-import { getGlowSpriteTexture } from './proceduralTextures';
+import { getGlowSpriteTexture } from './pbrTextures';
 
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;

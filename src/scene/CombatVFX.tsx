@@ -89,20 +89,27 @@ function VolleyEffect({
       <group ref={groupRef}>
         {shots.map((sh, i) => (
           <mesh key={i} position={sh.start}>
-            <sphereGeometry args={[evt.critical ? 0.15 : 0.11, 8, 8]} />
-            <meshBasicMaterial color={evt.critical ? '#fff0a6' : '#ff9e42'} />
+            <sphereGeometry args={[evt.critical ? 0.16 : 0.12, 10, 10]} />
+            <meshStandardMaterial
+              color="#fff6d0"
+              emissive={evt.critical ? '#ffd64d' : '#ff7b24'}
+              emissiveIntensity={4.0}
+              toneMapped={false}
+            />
           </mesh>
         ))}
       </group>
 
       {/* Muzzle flash at firing ship */}
       <mesh ref={flashRef} position={[fromW.x, 0.58, fromW.z]}>
-        <dodecahedronGeometry args={[0.25, 0]} />
-        <meshBasicMaterial
-          color="#ffd082"
+        <dodecahedronGeometry args={[0.26, 0]} />
+        <meshStandardMaterial
+          color="#fff4cc"
+          emissive="#ffaa33"
+          emissiveIntensity={4.5}
+          toneMapped={false}
           transparent
-          opacity={0.75}
-          blending={THREE.AdditiveBlending}
+          opacity={0.85}
         />
       </mesh>
 
@@ -111,29 +118,33 @@ function VolleyEffect({
         {evt.hit ? (
           <>
             <mesh>
-              <dodecahedronGeometry args={[0.45, 0]} />
-              <meshBasicMaterial
-                color={evt.critical ? '#fff1a8' : '#ff6f24'}
+              <dodecahedronGeometry args={[0.48, 1]} />
+              <meshStandardMaterial
+                color="#fff3cc"
+                emissive={evt.critical ? '#ffcc33' : '#ff5514'}
+                emissiveIntensity={4.8}
+                toneMapped={false}
                 transparent
-                opacity={0.85}
-                blending={THREE.AdditiveBlending}
+                opacity={0.9}
               />
             </mesh>
             <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <ringGeometry args={[0.35, 0.58, 20]} />
-              <meshBasicMaterial
-                color={evt.critical ? '#ffda66' : '#ff8c42'}
+              <ringGeometry args={[0.35, 0.62, 24]} />
+              <meshStandardMaterial
+                color="#ffe599"
+                emissive={evt.critical ? '#ffbe26' : '#ff6b1a'}
+                emissiveIntensity={3.6}
+                toneMapped={false}
                 transparent
-                opacity={0.72}
+                opacity={0.82}
                 side={THREE.DoubleSide}
-                blending={THREE.AdditiveBlending}
               />
             </mesh>
           </>
         ) : (
           <mesh position={[0, 0.35, 0]}>
-            <coneGeometry args={[0.32, 0.95, 8]} />
-            <meshBasicMaterial color="#c9eef7" transparent opacity={0.75} />
+            <coneGeometry args={[0.32, 0.95, 10]} />
+            <meshBasicMaterial color="#d2f3fa" transparent opacity={0.78} />
           </mesh>
         )}
       </group>

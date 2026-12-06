@@ -1,0 +1,573 @@
+import * as THREE from 'three';
+
+export interface PBRTextureSet {
+  map: THREE.CanvasTexture;
+  normalMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  emissiveMap?: THREE.CanvasTexture;
+}
+
+const cache: {
+  waterNormal?: THREE.CanvasTexture;
+  foamMap?: THREE.CanvasTexture;
+  cloudPuff?: THREE.CanvasTexture;
+  glowSprite?: THREE.CanvasTexture;
+  wood?: PBRTextureSet;
+  aeorianMetal?: PBRTextureSet;
+  basalt?: PBRTextureSet;
+  krynSail?: PBRTextureSet;
+  transportSail?: PBRTextureSet;
+} = {};
+
+function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  return [c, ctx];
+}
+
+/** Deterministic periodic 2D value noise in [0, 1) that tiles seamlessly over [period, period]. */
+function periodicNoise(x: number, y: number, period: number, seed: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+
+  const hash = (ix: number, iy: number) => {
+    const px = ((ix % period) + period) % period;
+    const py = ((iy % period) + period) % period;
+    let h = (px * 374761393 + py * 668265263 + seed * 1442695041) | 0;
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+
+  const a = hash(xi, yi);
+  const b = hash(xi + 1, yi);
+  const c = hash(xi, yi + 1);
+  const d = hash(xi + 1, yi + 1);
+  return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+}
+
+/** Convert a scalar heightfield [0..1] into a crisp tileable tangent-space Normal Map CanvasTexture. */
+function heightToNormalTexture(
+  heights: Float32Array,
+  size: number,
+  strength: number
+): THREE.CanvasTexture {
+  const [c, ctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  const sample = (x: number, y: number) => {
+    const wx = ((x % size) + size) % size;
+    const wy = ((y % size) + size) % size;
+    return heights[wy * size + wx];
+  };
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Sobel filter for smooth, crisp normal derivatives
+      const tl = sample(x - 1, y - 1);
+      const t = sample(x, y - 1);
+      const tr = sample(x + 1, y - 1);
+      const l = sample(x - 1, y);
+      const r = sample(x + 1, y);
+      const bl = sample(x - 1, y + 1);
+      const b = sample(x, y + 1);
+      const br = sample(x + 1, y + 1);
+
+      const dx = (tr + 2 * r + br - (tl + 2 * l + bl)) * strength;
+      const dy = (bl + 2 * b + br - (tl + 2 * t + tr)) * strength;
+      const dz = 1.0;
+      const invLen = 1 / Math.hypot(dx, dy, dz);
+
+      const idx = (y * size + x) * 4;
+      d[idx] = Math.round((-dx * invLen * 0.5 + 0.5) * 255);
+      d[idx + 1] = Math.round((-dy * invLen * 0.5 + 0.5) * 255);
+      d[idx + 2] = Math.round((dz * invLen * 0.5 + 0.5) * 255);
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Seamless 512x512 multi-octave wave tangent-space Normal Map for crisp sparkling ocean waves.
+ */
+export function getWaterNormalMap(): THREE.CanvasTexture {
+  if (cache.waterNormal) return cache.waterNormal;
+  const size = 512;
+  const heights = new Float32Array(size * size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      // Layered directional swells + choppy cross-ripples (all integer periods -> seamless!)
+      let h = 0;
+      h += Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.22;
+      h += Math.cos((u * 3 - v * 5) * Math.PI * 2) * 0.16;
+      h += periodicNoise(u * 8, v * 8, 8, 11) * 0.34;
+      h += periodicNoise(u * 16, v * 16, 16, 23) * 0.2;
+      h += periodicNoise(u * 32, v * 32, 32, 41) * 0.11;
+      h += periodicNoise(u * 64, v * 64, 64, 73) * 0.055;
+      heights[y * size + x] = h;
+    }
+  }
+
+  cache.waterNormal = heightToNormalTexture(heights, size, 2.8);
+  return cache.waterNormal;
+}
+
+/** Seamless 256x256 lacy cellular/webbed seafoam texture. */
+export function getSeafoamTexture(): THREE.CanvasTexture {
+  if (cache.foamMap) return cache.foamMap;
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const img = ctx.createImageData(size, size);
+  const d = img.data;
+
+  // Periodic Voronoi edge distance for organic lacy foam webbing
+  const pts: { x: number; y: number }[] = [];
+  for (let i = 0; i < 42; i++) {
+    const px = periodicNoise(i * 1.37, 0.5, 97, 301);
+    const py = periodicNoise(0.5, i * 2.13, 97, 509);
+    pts.push({ x: px, y: py });
+  }
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      let d1 = 9;
+      let d2 = 9;
+      for (const p of pts) {
+        let dx = Math.abs(u - p.x);
+        let dy = Math.abs(v - p.y);
+        if (dx > 0.5) dx = 1 - dx;
+        if (dy > 0.5) dy = 1 - dy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < d1) {
+          d2 = d1;
+          d1 = dist;
+        } else if (dist < d2) {
+          d2 = dist;
+        }
+      }
+      const edge = 1 - Math.min(1, (d2 - d1) * 18);
+      const n = periodicNoise(u * 16, v * 16, 16, 89);
+      const val = Math.max(0, Math.min(1, edge * 0.78 + n * 0.42 - 0.16));
+      const b = Math.round(val * 255);
+      const idx = (y * size + x) * 4;
+      d[idx] = b;
+      d[idx + 1] = b;
+      d[idx + 2] = b;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  cache.foamMap = tex;
+  return tex;
+}
+
+/** Soft multi-lobe cloud / sea-fog billboard puff texture. */
+export function getCloudPuffTexture(): THREE.CanvasTexture {
+  if (cache.cloudPuff) return cache.cloudPuff;
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  const lobes = [
+    [128, 128, 92, 0.52],
+    [92, 134, 68, 0.42],
+    [164, 136, 70, 0.42],
+    [122, 102, 64, 0.36],
+    [146, 112, 58, 0.32],
+  ];
+  for (const [cx, cy, r, a] of lobes) {
+    const grad = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+    grad.addColorStop(0, `rgba(218, 230, 245, ${a})`);
+    grad.addColorStop(0.55, `rgba(175, 195, 222, ${a * 0.45})`);
+    grad.addColorStop(1, 'rgba(130, 155, 190, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cache.cloudPuff = tex;
+  return tex;
+}
+
+/** Soft glowing bokeh particle sprite for embers & arcane motes. */
+export function getGlowSpriteTexture(): THREE.CanvasTexture {
+  if (cache.glowSprite) return cache.glowSprite;
+  const [c, ctx] = makeCanvas(64, 64);
+  const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.25, 'rgba(255,246,232,0.88)');
+  grad.addColorStop(0.6, 'rgba(255,220,185,0.28)');
+  grad.addColorStop(1, 'rgba(255,200,150,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  cache.glowSprite = tex;
+  return tex;
+}
+
+/** 512x512 Weathered Dark Ironwood Ship Planks (Albedo + Normal + Roughness). */
+export function getIronwoodPBR(): PBRTextureSet {
+  if (cache.wood) return cache.wood;
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  const plankH = 32;
+  for (let y = 0; y < size; y++) {
+    const plankIdx = Math.floor(y / plankH);
+    const localY = y % plankH;
+    const isSeam = localY < 2 || localY > plankH - 2;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const grain =
+        periodicNoise(u * 6, v * 48, 48, 17 + plankIdx * 7) * 0.65 +
+        periodicNoise(u * 24, v * 96, 96, 53) * 0.35;
+      const jointX = (x + plankIdx * 173) % 256;
+      const isButtJoint = jointX < 2;
+      const hVal = isSeam || isButtJoint ? 0.1 : 0.45 + grain * 0.45;
+      heights[y * size + x] = hVal;
+    }
+  }
+
+  // Paint albedo & roughness
+  for (let p = 0; p < size / plankH; p++) {
+    const y0 = p * plankH;
+    const shade = 34 + ((p * 19) % 16);
+    aCtx.fillStyle = `rgb(${shade + 4}, ${shade + 2}, ${shade + 14})`;
+    aCtx.fillRect(0, y0, size, plankH - 2);
+    aCtx.fillStyle = '#0d0f17';
+    aCtx.fillRect(0, y0 + plankH - 2, size, 2);
+
+    // Subtle wood grain streaks
+    for (let s = 0; s < 14; s++) {
+      aCtx.fillStyle = s % 2 === 0 ? 'rgba(95,88,118,0.14)' : 'rgba(8,10,16,0.22)';
+      aCtx.fillRect(0, y0 + ((s * 7) % (plankH - 3)), size, 2);
+    }
+
+    // Wet varnished wood roughness (mid-low roughness so sky reflections glint on wet hull)
+    const rv = 95 + ((p * 23) % 45);
+    rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+    rCtx.fillRect(0, y0, size, plankH - 2);
+    rCtx.fillStyle = 'rgb(220,220,220)';
+    rCtx.fillRect(0, y0 + plankH - 2, size, 2);
+  }
+
+  // Brass gunwale strips
+  aCtx.fillStyle = '#c49b52';
+  aCtx.fillRect(0, 12, size, 6);
+  aCtx.fillRect(0, size - 18, size, 6);
+  rCtx.fillStyle = 'rgb(48,48,48)';
+  rCtx.fillRect(0, 12, size, 6);
+  rCtx.fillRect(0, size - 18, size, 6);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 2.2);
+
+  cache.wood = { map, normalMap, roughnessMap };
+  return cache.wood;
+}
+
+/** 512x512 Riveted Aeorian Obsidian-Bronze Armor Plates (Albedo + Normal + Roughness). */
+export function getAeorianMetalPBR(): PBRTextureSet {
+  if (cache.aeorianMetal) return cache.aeorianMetal;
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  aCtx.fillStyle = '#2d2b38';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(76,76,76)';
+  rCtx.fillRect(0, 0, size, size);
+
+  const tile = 128;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const lx = x % tile;
+      const ly = y % tile;
+      const bevel = Math.min(lx, ly, tile - 1 - lx, tile - 1 - ly);
+      let h = bevel < 5 ? bevel / 5 : 1.0;
+      // Micro brushed metal grain
+      h -= periodicNoise((x / size) * 32, (y / size) * 32, 32, 91) * 0.08;
+      // Corner brass rivets
+      const rCoords = [
+        [14, 14],
+        [tile - 14, 14],
+        [14, tile - 14],
+        [tile - 14, tile - 14],
+      ];
+      for (const [rx, ry] of rCoords) {
+        const d = Math.hypot(lx - rx, ly - ry);
+        if (d < 5.5) h += (1 - d / 5.5) * 0.65;
+      }
+      heights[y * size + x] = h;
+    }
+  }
+
+  for (let gx = 0; gx < size; gx += tile) {
+    for (let gy = 0; gy < size; gy += tile) {
+      // Dark hammered obsidian plate center
+      const grad = aCtx.createLinearGradient(gx, gy, gx + tile, gy + tile);
+      grad.addColorStop(0, '#3a3748');
+      grad.addColorStop(0.5, '#2b2936');
+      grad.addColorStop(1, '#201f2b');
+      aCtx.fillStyle = grad;
+      aCtx.fillRect(gx + 5, gy + 5, tile - 10, tile - 10);
+
+      // Gilded bronze inlay frame
+      aCtx.strokeStyle = '#c9a056';
+      aCtx.lineWidth = 4;
+      aCtx.strokeRect(gx + 6, gy + 6, tile - 12, tile - 12);
+
+      // Smooth reflective bronze trim in roughness map
+      rCtx.strokeStyle = 'rgb(42,42,42)';
+      rCtx.lineWidth = 5;
+      rCtx.strokeRect(gx + 6, gy + 6, tile - 12, tile - 12);
+
+      // Rivets
+      aCtx.fillStyle = '#e5be73';
+      [
+        [14, 14],
+        [tile - 14, 14],
+        [14, tile - 14],
+        [tile - 14, tile - 14],
+      ].forEach(([rx, ry]) => {
+        aCtx.beginPath();
+        aCtx.arc(gx + rx, gy + ry, 4, 0, Math.PI * 2);
+        aCtx.fill();
+      });
+    }
+  }
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 2.5);
+  cache.aeorianMetal = { map, normalMap, roughnessMap };
+  return cache.aeorianMetal;
+}
+
+/** 512x512 Woven Royal-Indigo Kryn Sailcloth with Glowing Emissive Lunar-Astrolabe Sigil. */
+export function getKrynSailPBR(isTransport = false): PBRTextureSet {
+  if (!isTransport && cache.krynSail) return cache.krynSail;
+  if (isTransport && cache.transportSail) return cache.transportSail;
+
+  const size = 512;
+  const [albedoC, ctx] = makeCanvas(size, size);
+  const [emissiveC, eCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  // Woven sailcloth relief & stitched panels
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const weave = ((x >> 1) + (y >> 1)) % 2 === 0 ? 0.56 : 0.44;
+      const seamX = x % 64 < 3 ? -0.25 : 0;
+      const seamY = y % 84 < 3 ? -0.2 : 0;
+      const crease = periodicNoise((x / size) * 8, (y / size) * 8, 8, 67) * 0.25;
+      heights[y * size + x] = weave + seamX + seamY + crease;
+    }
+  }
+
+  const bg = ctx.createLinearGradient(0, 0, 0, size);
+  if (isTransport) {
+    bg.addColorStop(0, '#5a3886');
+    bg.addColorStop(0.55, '#3b2461');
+    bg.addColorStop(1, '#23143b');
+  } else {
+    bg.addColorStop(0, '#442d70');
+    bg.addColorStop(0.55, '#2b1b4a');
+    bg.addColorStop(1, '#18102b');
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, size, size);
+
+  // Stitched canvas panel lines
+  ctx.strokeStyle = 'rgba(12, 6, 22, 0.48)';
+  ctx.lineWidth = 3;
+  for (let x = 64; x < size; x += 64) {
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, size);
+    ctx.stroke();
+  }
+  for (let y = 84; y < size; y += 84) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+  }
+
+  // Embroidered gold border
+  ctx.strokeStyle = isTransport ? '#f6d280' : '#c69d54';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(18, 18, size - 36, size - 36);
+
+  // Emissive mask (black everywhere except the glowing Luxon/Lunar sigil!)
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  const drawSigil = (target: CanvasRenderingContext2D, stroke: string, fill: string) => {
+    target.save();
+    target.translate(size / 2, size / 2);
+    target.strokeStyle = stroke;
+    target.fillStyle = fill;
+    target.lineWidth = 6;
+
+    // Outer celestial armillary circle
+    target.beginPath();
+    target.arc(0, 0, 118, 0, Math.PI * 2);
+    target.stroke();
+
+    target.lineWidth = 3;
+    target.beginPath();
+    target.arc(0, 0, 96, 0, Math.PI * 2);
+    target.stroke();
+
+    // Inner crescent moon
+    target.lineWidth = 6;
+    target.beginPath();
+    target.arc(0, -6, 66, 0.25 * Math.PI, 1.75 * Math.PI);
+    target.stroke();
+
+    // Central Luxon diamond beacon
+    target.beginPath();
+    target.moveTo(0, -68);
+    target.lineTo(26, 0);
+    target.lineTo(0, 68);
+    target.lineTo(-26, 0);
+    target.closePath();
+    target.fill();
+
+    // 8 compass rays
+    target.lineWidth = 3;
+    for (let i = 0; i < 8; i++) {
+      const a = (i * Math.PI) / 4;
+      target.beginPath();
+      target.moveTo(Math.cos(a) * 76, Math.sin(a) * 76);
+      target.lineTo(Math.cos(a) * 144, Math.sin(a) * 144);
+      target.stroke();
+    }
+    target.restore();
+  };
+
+  drawSigil(ctx, isTransport ? '#ffe89c' : '#d8b8ff', isTransport ? '#fff2bd' : '#ead9ff');
+  drawSigil(eCtx, isTransport ? '#ffcf66' : '#b270ff', isTransport ? '#ffe49c' : '#d6a8ff');
+
+  // Cloth roughness
+  rCtx.fillStyle = 'rgb(205,205,205)';
+  rCtx.fillRect(0, 0, size, size);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(emissiveC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  const normalMap = heightToNormalTexture(heights, size, 1.6);
+
+  const res = { map, normalMap, roughnessMap, emissiveMap };
+  if (isTransport) cache.transportSail = res;
+  else cache.krynSail = res;
+  return res;
+}
+
+/** 512x512 Shattered Teeth Fractured Volcanic Basalt PBR Set (Albedo + Normal + Roughness). */
+export function getBasaltPBR(): PBRTextureSet {
+  if (cache.basalt) return cache.basalt;
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+  const ad = aImg.data;
+  const rd = rImg.data;
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      // Ridged volcanic fracture noise
+      const n1 = 1 - Math.abs(periodicNoise(u * 6, v * 6, 6, 101) * 2 - 1);
+      const n2 = 1 - Math.abs(periodicNoise(u * 14, v * 14, 14, 211) * 2 - 1);
+      const n3 = periodicNoise(u * 32, v * 32, 32, 307);
+      const h = n1 * 0.52 + n2 * 0.32 + n3 * 0.16;
+      heights[y * size + x] = h;
+
+      const idx = (y * size + x) * 4;
+      const base = 36 + h * 58;
+      ad[idx] = Math.round(base * 0.92);
+      ad[idx + 1] = Math.round(base * 1.0);
+      ad[idx + 2] = Math.round(base * 1.08);
+      ad[idx + 3] = 255;
+
+      // Wet cracks are glossier, jagged ridges rougher
+      const rough = Math.round(145 + h * 85);
+      rd[idx] = rough;
+      rd[idx + 1] = rough;
+      rd[idx + 2] = rough;
+      rd[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 3.6);
+  cache.basalt = { map, normalMap, roughnessMap };
+  return cache.basalt;
+}
