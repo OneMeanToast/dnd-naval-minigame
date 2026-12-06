@@ -14,6 +14,7 @@ import { ShipUnit } from '@/scene/ShipModels';
 import { CombatVFX } from '@/scene/CombatVFX';
 import { CameraRig } from '@/scene/CameraRig';
 import { PostAndEnvironment } from '@/scene/PostAndEnvironment';
+import { VolumetricFog } from '@/scene/VolumetricFog';
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode; resetKey: string },
@@ -144,6 +145,9 @@ export default function Battlefield(props: BattlefieldSceneProps) {
         }}
       >
         <color attach="background" args={['#09111c']} />
+        {cameraMode !== 'tactical' && (
+          <fogExp2 attach="fog" args={['#0e1728', s.round === 2 ? 0.0155 : 0.0108]} />
+        )}
 
         {/* Shattered Teeth Dual-Tone Dramatic Lighting: Western Sunset Rim + Eastern Arcane Glow */}
         <hemisphereLight args={['#a4bce0', '#183440', 1.15]} />
@@ -188,6 +192,14 @@ export default function Battlefield(props: BattlefieldSceneProps) {
 
           <TerrainFeatures
             s={s}
+            corridorOpen={corridorOpen}
+            reduced={reduced}
+          />
+
+          <VolumetricFog
+            s={s}
+            center={center}
+            astrolabePos={astrolabePos}
             corridorOpen={corridorOpen}
             reduced={reduced}
           />
