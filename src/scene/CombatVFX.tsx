@@ -1,0 +1,272 @@
+'use client';
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { Html, Line } from '@react-three/drei';
+import * as THREE from 'three';
+import { world } from '@/game/hex';
+import { CombatEffectEvent } from './sceneTypes';
+
+function VolleyEffect({
+  evt,
+  reduced,
+}: {
+  evt: CombatEffectEvent;
+  reduced: boolean;
+}) {
+  const groupRef = useRef<THREE.Group>(null);
+  const impactRef = useRef<THREE.Group>(null);
+  const flashRef = useRef<THREE.Mesh>(null);
+  const age = useRef(0);
+
+  const fromW = useMemo(() => world(evt.from), [evt.from]);
+  const toW = useMemo(() => world(evt.to), [evt.to]);
+
+  const shots = useMemo(() => {
+    const yaw = -evt.fromFacing * (Math.PI / 3);
+    const sideOffset =
+      evt.weaponArc === 'port' ? -0.35 : evt.weaponArc === 'starboard' ? 0.35 : 0;
+    const perpX = -Math.sin(yaw) * sideOffset;
+    const perpZ = -Math.cos(yaw) * sideOffset;
+    const fwdX = Math.cos(yaw);
+    const fwdZ = -Math.sin(yaw);
+
+    return [-0.28, 0, 0.28].map((spread, idx) => ({
+      start: new THREE.Vector3(
+        fromW.x + perpX + fwdX * spread,
+        0.55,
+        fromW.z + perpZ + fwdZ * spread
+      ),
+      end: new THREE.Vector3(
+        toW.x + (evt.hit ? (idx - 1) * 0.2 : (idx - 1) * 0.55 + 0.45),
+        evt.hit ? 0.55 : 0.1,
+        toW.z + (evt.hit ? (idx - 1) * 0.15 : (idx - 1) * 0.45 - 0.35)
+      ),
+      delay: idx * 0.065,
+      arcHeight: 1.5 + idx * 0.25,
+    }));
+  }, [fromW, toW, evt.fromFacing, evt.weaponArc, evt.hit]);
+
+  useFrame((_, delta) => {
+    age.current += delta;
+    const t = age.current;
+    if (groupRef.current) {
+      groupRef.current.visible = !reduced && t < 1.8;
+      // Update each projectile along its parabolic arc
+      shots.forEach((sh, idx) => {
+        const ball = groupRef.current?.children[idx] as THREE.Mesh | undefined;
+        if (!ball) return;
+        const p = (t - sh.delay) / 0.5;
+        if (p < 0 || p > 1) {
+          ball.visible = false;
+        } else {
+          ball.visible = true;
+          ball.position.lerpVectors(sh.start, sh.end, p);
+          ball.position.y += Math.sin(p * Math.PI) * sh.arcHeight;
+        }
+      });
+    }
+
+    if (flashRef.current) {
+      flashRef.current.visible = !reduced && t < 0.24;
+      const sc = 1 + t * 5;
+      flashRef.current.scale.setScalar(sc);
+    }
+
+    if (impactRef.current) {
+      const impactP = (t - 0.52) / 0.9;
+      impactRef.current.visible = !reduced && impactP >= 0 && impactP <= 1;
+      if (impactP >= 0 && impactP <= 1) {
+        const sc = 0.4 + impactP * (evt.critical ? 2.6 : 1.75);
+        impactRef.current.scale.setScalar(sc);
+      }
+    }
+  });
+
+  if (reduced) return null;
+
+  return (
+    <group>
+      <group ref={groupRef}>
+        {shots.map((sh, i) => (
+          <mesh key={i} position={sh.start}>
+            <sphereGeometry args={[evt.critical ? 0.15 : 0.11, 8, 8]} />
+            <meshBasicMaterial color={evt.critical ? '#fff0a6' : '#ff9e42'} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Muzzle flash at firing ship */}
+      <mesh ref={flashRef} position={[fromW.x, 0.58, fromW.z]}>
+        <dodecahedronGeometry args={[0.25, 0]} />
+        <meshBasicMaterial
+          color="#ffd082"
+          transparent
+          opacity={0.75}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+
+      {/* Impact Fireball or Water Splash Plume */}
+      <group ref={impactRef} position={[toW.x, evt.hit ? 0.65 : 0.2, toW.z]} visible={false}>
+        {evt.hit ? (
+          <>
+            <mesh>
+              <dodecahedronGeometry args={[0.45, 0]} />
+              <meshBasicMaterial
+                color={evt.critical ? '#fff1a8' : '#ff6f24'}
+                transparent
+                opacity={0.85}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+            <mesh rotation={[-Math.PI / 2, 0, 0]}>
+              <ringGeometry args={[0.35, 0.58, 20]} />
+              <meshBasicMaterial
+                color={evt.critical ? '#ffda66' : '#ff8c42'}
+                transparent
+                opacity={0.72}
+                side={THREE.DoubleSide}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+          </>
+        ) : (
+          <mesh position={[0, 0.35, 0]}>
+            <coneGeometry args={[0.32, 0.95, 8]} />
+            <meshBasicMaterial color="#c9eef7" transparent opacity={0.75} />
+          </mesh>
+        )}
+      </group>
+
+      {/* Floating 3D Damage / Result Badge */}
+      {evt.damageText && (
+        <Html
+          position={[toW.x, 2.35, toW.z]}
+          center
+          zIndexRange={[10, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <div
+            className={`vfx-callout ${evt.critical ? 'crit' : evt.hit ? 'hit' : 'miss'}`}
+          >
+            {evt.damageText}
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+function ArcaneAbilityEffect({
+  evt,
+  reduced,
+}: {
+  evt: CombatEffectEvent;
+  reduced: boolean;
+}) {
+  const ringRef = useRef<THREE.Mesh>(null);
+  const age = useRef(0);
+  const fromW = useMemo(() => world(evt.from), [evt.from]);
+  const toW = useMemo(() => world(evt.to), [evt.to]);
+
+  useFrame((_, delta) => {
+    age.current += delta;
+    if (ringRef.current) {
+      const p = Math.min(1, age.current / 0.95);
+      const scale =
+        evt.kind === 'disruption_pulse'
+          ? 0.5 + p * 3.8
+          : evt.kind === 'aether_lance'
+            ? 0.4 + p * 2.2
+            : 0.6 + p * 1.4;
+      ringRef.current.scale.setScalar(scale);
+      ringRef.current.visible = !reduced && age.current < 1.1;
+    }
+  });
+
+  if (reduced) return null;
+
+  const isLance = evt.kind === 'aether_lance';
+  const isTeleport = evt.kind === 'emergency_translation';
+  const color =
+    evt.kind === 'ward_screen' || evt.kind === 'brace'
+      ? '#6fe6ff'
+      : evt.kind === 'repair'
+        ? '#7ff0a6'
+        : isTeleport
+          ? '#e5b8ff'
+          : '#b76eff';
+
+  return (
+    <group>
+      {isLance && (
+        <Line
+          points={[
+            [fromW.x, 0.92, fromW.z],
+            [toW.x, 0.85, toW.z],
+          ]}
+          color="#e5c4ff"
+          lineWidth={6}
+        />
+      )}
+
+      {isTeleport && (
+        <mesh position={[fromW.x, 0.4, fromW.z]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[0.5, 0.85, 24]} />
+          <meshBasicMaterial
+            color="#d8a8ff"
+            transparent
+            opacity={0.75}
+            blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+      )}
+
+      <mesh
+        ref={ringRef}
+        position={[toW.x, 0.45, toW.z]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <ringGeometry args={[0.55, 0.82, 28]} />
+        <meshBasicMaterial
+          color={color}
+          transparent
+          opacity={0.82}
+          side={THREE.DoubleSide}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+
+      {evt.damageText && (
+        <Html
+          position={[toW.x, 2.35, toW.z]}
+          center
+          zIndexRange={[10, 0]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <div className="vfx-callout arcane">{evt.damageText}</div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+export function CombatVFX({
+  vfxQueue,
+  reduced,
+}: {
+  vfxQueue: CombatEffectEvent[];
+  reduced: boolean;
+}) {
+  return (
+    <group>
+      {vfxQueue.map((evt) =>
+        evt.kind === 'volley' ? (
+          <VolleyEffect key={evt.id} evt={evt} reduced={reduced} />
+        ) : (
+          <ArcaneAbilityEffect key={evt.id} evt={evt} reduced={reduced} />
+        )
+      )}
+    </group>
+  );
+}

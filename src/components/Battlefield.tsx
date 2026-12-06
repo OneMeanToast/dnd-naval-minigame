@@ -1,47 +1,232 @@
 'use client';
-import {Canvas,useFrame,useThree} from '@react-three/fiber';
-import {OrbitControls,Html,Line,useGLTF} from '@react-three/drei';
-import {Component,ReactNode,Suspense,useEffect,useMemo,useRef} from 'react';
+import { Component, ReactNode, Suspense, useMemo } from 'react';
+import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
-import {Formation,GameState,Hex} from '@/game/types';
-import {arcContains,distance,key,world} from '@/game/hex';
-import {MODEL_ASSETS} from './modelAssets';
-import {has,visible} from '@/game/engine';
-const TERRAIN_COLORS:Record<string,string>={open_sea:'#123f49',rough_sea:'#285363',reef:'#677a74',volcanic_island:'#202d39',narrow_channel:'#38605e',arcane_storm:'#594878',coastal_battery:'#624d45',astrolabe_perimeter:'#b59c59'};
-class Boundary extends Component<{children:ReactNode},{failed:boolean}>{state={failed:false};static getDerivedStateFromError(){return {failed:true};}render(){return this.state.failed?<div className="canvas-fallback">3D rendering is unavailable on this device. All orders remain available in the fleet and command panels. Enable WebGL to restore the tactical map.</div>:this.props.children;}}
-function Camera({center,focus,revision,flat}:{center:THREE.Vector3;focus:THREE.Vector3|null;revision:number;flat:boolean}){const {camera,controls}=useThree();useEffect(()=>{const target=focus??center;camera.position.set(target.x+(flat?0:8),flat?42:29,target.z+(flat?0.1:23));camera.lookAt(target);const orbit=controls as unknown as {target:THREE.Vector3;update:()=>void}|undefined;if(orbit){orbit.target.copy(target);orbit.update();}},[camera,controls,center,focus,revision,flat]);return null;}
-function ImportedShip({url}:{url:string}){const {scene}=useGLTF(url);const clone=useMemo(()=>scene.clone(true),[scene]);return <primitive object={clone}/>;}
-function Ship({f,selected,onSelect,reduced,speed}:{f:Formation;selected:boolean;onSelect:()=>void;reduced:boolean;speed:number}){const ref=useRef<THREE.Group>(null);const p=world(f.position);const initial=useRef<[number,number,number]>([p.x,.22,p.z]);useFrame((_,delta)=>{if(ref.current){const target=new THREE.Vector3(p.x,.22,p.z);if(reduced)ref.current.position.copy(target);else ref.current.position.lerp(target,Math.min(1,delta*7*speed));}});const asset=MODEL_ASSETS[`${f.faction}:${f.archetype}`]??MODEL_ASSETS[f.archetype];const enemy=f.faction==='concordance',color=enemy?'#d3a875':'#b3a1ef';return <group ref={ref} position={initial.current} onClick={e=>{e.stopPropagation();onSelect();}}>
- <mesh rotation={[-Math.PI/2,0,0]} position={[0,.02,0]}><ringGeometry args={[selected?.76:.64,selected?.84:.68,32]}/><meshBasicMaterial color={selected?'#fff0b0':color} transparent opacity={f.hull>0?.85:.3}/></mesh>
- <group rotation={[0,-f.facing*Math.PI/3,0]}>
- {f.hull<=0?<mesh rotation={[.2,0,.3]}><boxGeometry args={[1.1,.15,.5]}/><meshStandardMaterial color="#171e24"/></mesh>:asset?<ImportedShip url={asset}/>:f.model==='battery'?<><mesh position={[0,.25,0]}><cylinderGeometry args={[.42,.65,.5,6]}/><meshStandardMaterial color="#37404b" metalness={.6} roughness={.4}/></mesh><mesh position={[0,.8,0]}><octahedronGeometry args={[.25]}/><meshStandardMaterial color="#d9a4ff" emissive="#7434ac" emissiveIntensity={1}/></mesh></>:<>
- <mesh scale={[1.25,.35,.56]} rotation={[0,0,Math.PI/2]}><cylinderGeometry args={[.5,.8,1.2,enemy?4:6]}/><meshStandardMaterial color={enemy?'#474341':'#202638'} metalness={.55} roughness={.45}/></mesh>
- <mesh position={[0,.17,0]}><boxGeometry args={[1.05,.11,.42]}/><meshStandardMaterial color={enemy?'#b79a63':'#726284'}/></mesh>
- <mesh position={[-.12,.67,0]}><cylinderGeometry args={[.025,.035,1,6]}/><meshStandardMaterial color="#a69b80"/></mesh>
- <mesh position={[-.18,.85,0]} rotation={[0,0,-.12]}><boxGeometry args={[.65,.56,.025]}/><meshStandardMaterial color={enemy?'#a88e65':'#6e559c'} side={THREE.DoubleSide}/></mesh>
- {[-.3,.3].map(z=><mesh key={z} position={[.1,.26,z]} rotation={[Math.PI/2,0,0]}><cylinderGeometry args={[.045,.045,.25,6]}/><meshStandardMaterial color="#dac39a"/></mesh>)}
- {f.isAssaultCapable&&<mesh position={[.35,.4,0]}><boxGeometry args={[.25,.3,.3]}/><meshStandardMaterial color="#d7c992"/></mesh>}
- </>}
- <mesh position={[.98,.12,0]} rotation={[0,0,-Math.PI/2]}><coneGeometry args={[.13,.34,3]}/><meshBasicMaterial color={color}/></mesh>
- </group>
- {selected&&f.hull>0&&<Html position={[0,1.6,0]} center zIndexRange={[2,0]}><div className="map-label">{f.id.toUpperCase()} · {f.hull} hull · {f.ap} AP</div></Html>}
- {has(f,'disabled')&&<Html position={[0,1.3,0]} center><span className="map-label">DISABLED</span></Html>}
- </group>;}
-function Astrolabe({x,z,reduced}:{x:number;z:number;reduced:boolean}){const ref=useRef<THREE.Group>(null);useFrame((_,d)=>{if(ref.current&&!reduced)ref.current.rotation.y+=d*.04;});return <group position={[x,5,z]} ref={ref}>{[0,1,2].map(i=><mesh key={i} rotation={[i*.8,.3+i*.5,i*.65]}><torusGeometry args={[3.2+i*.6,.055,8,96]}/><meshStandardMaterial color="#ac8953" metalness={.8} roughness={.2} emissive="#62431b" emissiveIntensity={.4}/></mesh>)}<mesh><icosahedronGeometry args={[.7,0]}/><meshStandardMaterial color="#d4afff" emissive="#8049c8" emissiveIntensity={1.3}/></mesh>{[-1,1].map(n=><mesh key={n} position={[n*1.8,-1,0]}><coneGeometry args={[.6,4,5]}/><meshStandardMaterial color="#282535" metalness={.5}/></mesh>)}</group>;}
+import { world } from '@/game/hex';
+import { visible } from '@/game/engine';
+import { BattlefieldSceneProps } from '@/scene/sceneTypes';
+import { OceanShader } from '@/scene/OceanShader';
+import { SkyAndAtmosphere } from '@/scene/SkyAndAtmosphere';
+import { MeridianAstrolabe } from '@/scene/MeridianAstrolabe';
+import { TerrainFeatures } from '@/scene/TerrainFeatures';
+import { TacticalOverlays } from '@/scene/TacticalOverlays';
+import { ShipUnit } from '@/scene/ShipModels';
+import { CombatVFX } from '@/scene/CombatVFX';
+import { CameraRig } from '@/scene/CameraRig';
 
-function Volley({s,reduced}:{s:GameState;reduced:boolean}){const group=useRef<THREE.Group>(null),age=useRef(2);const shot=s.commands.findLast(c=>c.type==='FIRE');const index=s.commands.lastIndexOf(shot!);useEffect(()=>{age.current=0;},[index]);useFrame((_,dt)=>{age.current+=dt;if(group.current)group.current.visible=!reduced&&age.current<.7;});if(!shot)return null;const a=s.formations.find(f=>f.id===shot.formationId),b=s.formations.find(f=>f.id===shot.targetId);if(!a||!b||!visible(s,a)||!visible(s,b))return null;const p=world(a.position),q=world(b.position);return <group ref={group}><Line points={[[p.x,.8,p.z],[q.x,.8,q.z]]} color="#f6cf97" lineWidth={3}/><mesh position={[q.x,.8,q.z]}><octahedronGeometry args={[.35]}/><meshBasicMaterial color="#e6c2ff"/></mesh></group>;}
+class CanvasErrorBoundary extends Component<
+  { children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  render() {
+    return this.state.failed ? (
+      <div className="canvas-fallback">
+        3D WebGL rendering is unavailable on this device. All naval command
+        orders remain accessible in the HUD panels. Enable hardware acceleration
+        or WebGL to restore the 3D sea view.
+      </div>
+    ) : (
+      this.props.children
+    );
+  }
+}
 
-export default function Battlefield({s,selectedId,onSelect,onHex,highlight,flat,reduced,speed,focusSelected,cameraRevision}:{s:GameState;selectedId:string|null;onSelect:(id:string)=>void;onHex:(h:Hex)=>void;highlight:Set<string>;flat:boolean;reduced:boolean;speed:number;focusSelected:boolean;cameraRevision:number}){const center=useMemo(()=>{const p=world({q:(s.width-1)/2,r:(s.height-1)/2});return new THREE.Vector3(p.x,0,p.z);},[s.width,s.height]);const selected=s.formations.find(f=>f.id===selectedId);const focus=useMemo(()=>{if(!focusSelected||!selected)return null;const p=world(selected.position);return new THREE.Vector3(p.x,0,p.z);},[focusSelected,selected]);const hexPoints=useMemo(()=>Array.from({length:7},(_,i)=>new THREE.Vector3(Math.cos(Math.PI/6+i*Math.PI/3)*.97,.02,Math.sin(Math.PI/6+i*Math.PI/3)*.97)),[]);
- return <Boundary><Canvas shadows={false} dpr={[1,1.5]} camera={{position:[center.x+8,29,center.z+23],fov:48,near:.1,far:180}} gl={{antialias:true}}><color attach="background" args={['#0a1a25']}/>{!flat&&<fog attach="fog" args={['#0d202d',38,95]}/>}<ambientLight intensity={1.3}/><directionalLight position={[5,30,10]} intensity={2.2} color="#c2dbdd"/><directionalLight position={[30,10,-15]} intensity={2} color="#bba0e0"/>
- <Suspense fallback={null}><mesh rotation={[-Math.PI/2,0,0]} position={[center.x,-.12,center.z]}><planeGeometry args={[160,160]}/><meshStandardMaterial color="#12313d" roughness={.35} metalness={.45}/></mesh>
- {s.terrain.map((t,i)=>{const p=world(t.hex),active=highlight.has(key(t.hex)),inArc=selected&&selected.hull>0&&selected.weapons.some(w=>distance(selected.position,t.hex)>=w.minRange&&distance(selected.position,t.hex)<=w.maxRange&&arcContains(selected.position,selected.facing,t.hex,w.arc)),zone=s.phase==='deployment'&&s.deploymentZones.some(h=>key(h)===key(t.hex));return <group key={key(t.hex)} position={[p.x,0,p.z]} onClick={e=>{e.stopPropagation();onHex(t.hex);}}><mesh rotation={[-Math.PI/2,0,0]}><circleGeometry args={[.97,6,Math.PI/6]}/><meshStandardMaterial color={active?'#548e89':zone?'#504567':TERRAIN_COLORS[t.terrain]} transparent opacity={active||flat?.85:.6} roughness={.5} metalness={.3}/></mesh><Line points={hexPoints} color={active?'#a0e9da':inArc?'#9c865a':flat?'#55808a':'#244c59'} lineWidth={active?1.5:.6}/>
- {t.terrain==='volcanic_island'&&<group><mesh position={[0,.6+(i%3)*.1,0]} rotation={[0,i,0]} scale={[1,1+(i%3)*.3,.85]}><coneGeometry args={[.87,1.9,5]}/><meshStandardMaterial color="#253039" roughness={1}/></mesh><mesh position={[.2,.15,.25]} rotation={[-Math.PI/2,0,0]}><planeGeometry args={[.08,.7]}/><meshBasicMaterial color="#c58051"/></mesh></group>}
- {t.terrain==='reef'&&<mesh position={[0,.1,0]} rotation={[0,i,0]}><dodecahedronGeometry args={[.45,0]}/><meshStandardMaterial color="#6c7a76"/></mesh>}
- {t.terrain==='arcane_storm'&&<mesh position={[0,.35,0]} rotation={[Math.PI/2,0,.3]}><torusGeometry args={[.55,.07,6,24]}/><meshStandardMaterial color="#b6a1ed" emissive="#6c459b"/></mesh>}
- {t.terrain==='astrolabe_perimeter'&&<mesh rotation={[-Math.PI/2,0,0]} position={[0,.05,0]}><ringGeometry args={[.6,.68,6]}/><meshBasicMaterial color="#e6c37d"/></mesh>}
- </group>;})}
- {s.formations.filter(f=>visible(s,f)||f.hull<=0).map(f=><Ship key={f.id} f={f} selected={selectedId===f.id} onSelect={()=>onSelect(f.id)} reduced={reduced} speed={speed}/>)}
- <Volley s={s} reduced={reduced}/><Astrolabe x={world({q:s.width+1,r:s.height/2}).x} z={world({q:s.width+1,r:s.height/2}).z} reduced={reduced}/>
- <OrbitControls makeDefault target={center} maxPolarAngle={Math.PI/2.15} minDistance={6} maxDistance={80} enableDamping={!reduced}/><Camera center={center} focus={focus} revision={cameraRevision} flat={flat}/></Suspense>
- </Canvas></Boundary>;
+export default function Battlefield(props: BattlefieldSceneProps) {
+  const {
+    s,
+    titleMode,
+    selectedId,
+    activeWeaponId,
+    activeAbilityId,
+    interactionMode,
+    hoveredHex,
+    onHoverHex,
+    onSelectShip,
+    onHexClick,
+    reachablePaths,
+    validWeaponTargets,
+    validAbilityTargets,
+    validTranslationHexes,
+    cameraMode,
+    reduced,
+    speed,
+    focusSelected,
+    cameraRevision,
+    vfxQueue,
+    shipPaths,
+    showPlates,
+  } = props;
+
+  const center = useMemo(() => {
+    const p = world({ q: (s.width - 1) / 2, r: (s.height - 1) / 2 });
+    return new THREE.Vector3(p.x, 0, p.z);
+  }, [s.width, s.height]);
+
+  const astrolabePos = useMemo(() => {
+    const p = world({ q: s.width + 2.8, r: (s.height - 1) / 2 });
+    return new THREE.Vector3(p.x, 0, p.z);
+  }, [s.width, s.height]);
+
+  const selected = s.formations.find((f) => f.id === selectedId);
+
+  const focus = useMemo(() => {
+    if (!focusSelected || !selected) return null;
+    const p = world(selected.position);
+    return new THREE.Vector3(p.x, 0.3, p.z);
+  }, [focusSelected, selected]);
+
+  const corridorOpen =
+    s.routeOpenRounds > 0 ||
+    s.defenseCharges === 0 ||
+    s.formations.filter((f) => f.static).every((f) => f.hull === 0);
+
+  const shakeToken = useMemo(() => {
+    const latest = vfxQueue.at(-1);
+    if (!latest) return 0;
+    return latest.critical || latest.destroyed || latest.kind === 'aether_lance'
+      ? latest.id
+      : 0;
+  }, [vfxQueue]);
+
+  const activeTargets =
+    interactionMode === 'weapon'
+      ? validWeaponTargets
+      : interactionMode === 'ability'
+        ? validAbilityTargets
+        : new Set<string>();
+
+  const visibleFormations = useMemo(
+    () =>
+      s.formations.filter((f) =>
+        titleMode ? true : visible(s, f) || f.hull <= 0
+      ),
+    [s, titleMode]
+  );
+
+  return (
+    <CanvasErrorBoundary>
+      <Canvas
+        shadows
+        dpr={[1, 1.5]}
+        camera={{
+          position: [center.x - 16, 14.5, center.z + 20],
+          fov: 46,
+          near: 0.2,
+          far: 260,
+        }}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.24,
+        }}
+      >
+        <color attach="background" args={['#09111c']} />
+
+        {/* Shattered Teeth Dual-Tone Dramatic Lighting: Western Sunset Rim + Eastern Arcane Glow */}
+        <hemisphereLight args={['#a4bce0', '#183440', 1.15]} />
+        <directionalLight
+          position={[center.x - 28, 24, center.z - 14]}
+          intensity={2.4}
+          color="#ffd0a1"
+          castShadow
+          shadow-mapSize-width={1024}
+          shadow-mapSize-height={1024}
+          shadow-camera-near={4}
+          shadow-camera-far={120}
+          shadow-camera-left={-32}
+          shadow-camera-right={32}
+          shadow-camera-top={32}
+          shadow-camera-bottom={-32}
+          shadow-bias={-0.0008}
+        />
+        <directionalLight
+          position={[center.x + 34, 18, center.z + 12]}
+          intensity={1.65}
+          color="#c49eff"
+        />
+
+        <Suspense fallback={null}>
+          <SkyAndAtmosphere center={center} round={s.round} reduced={reduced} />
+
+          <OceanShader
+            s={s}
+            center={center}
+            astrolabePos={astrolabePos}
+            tactical={cameraMode === 'tactical'}
+            reduced={reduced}
+          />
+
+          <MeridianAstrolabe
+            position={[astrolabePos.x, astrolabePos.y, astrolabePos.z]}
+            corridorOpen={corridorOpen}
+            defenseCharges={s.defenseCharges}
+            reduced={reduced}
+          />
+
+          <TerrainFeatures
+            s={s}
+            corridorOpen={corridorOpen}
+            reduced={reduced}
+          />
+
+          <TacticalOverlays
+            s={s}
+            center={center}
+            selected={selected}
+            activeWeaponId={activeWeaponId}
+            activeAbilityId={activeAbilityId}
+            interactionMode={interactionMode}
+            hoveredHex={hoveredHex}
+            onHoverHex={onHoverHex}
+            onHexClick={onHexClick}
+            reachablePaths={reachablePaths}
+            validTranslationHexes={validTranslationHexes}
+            titleMode={titleMode}
+          />
+
+          {visibleFormations.map((f) => {
+            const isTarget = activeTargets.has(f.id);
+            const isHovered =
+              !!hoveredHex &&
+              hoveredHex.q === f.position.q &&
+              hoveredHex.r === f.position.r;
+            return (
+              <ShipUnit
+                key={f.id}
+                f={f}
+                selected={!titleMode && selectedId === f.id}
+                isActive={!titleMode && s.activeFormationId === f.id}
+                isValidTarget={!titleMode && isTarget}
+                isHoveredTarget={!titleMode && isTarget && isHovered}
+                onSelect={() => {
+                  if (!titleMode) onSelectShip(f.id);
+                }}
+                reduced={reduced}
+                speed={speed}
+                recentPath={shipPaths[f.id]}
+                showPlates={!titleMode && showPlates}
+              />
+            );
+          })}
+
+          <CombatVFX vfxQueue={vfxQueue} reduced={reduced} />
+
+          <CameraRig
+            center={center}
+            focus={focus}
+            cameraMode={cameraMode}
+            revision={cameraRevision}
+            titleMode={titleMode}
+            reduced={reduced}
+            shakeToken={shakeToken}
+          />
+        </Suspense>
+      </Canvas>
+    </CanvasErrorBoundary>
+  );
 }
