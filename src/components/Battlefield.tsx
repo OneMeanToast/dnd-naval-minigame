@@ -7,13 +7,12 @@ import { BattlefieldSceneProps, sceneWorld } from '@/scene/sceneTypes';
 import { OceanShader } from '@/scene/OceanShader';
 import { SkyAndAtmosphere } from '@/scene/SkyAndAtmosphere';
 import { MeridianAstrolabe } from '@/scene/MeridianAstrolabe';
-import { TerrainFeatures } from '@/scene/TerrainFeatures';
+import { IllustratedTerrain } from '@/scene/IllustratedTerrain';
 import { TacticalOverlays } from '@/scene/TacticalOverlays';
 import { ShipUnit } from '@/scene/ShipModels';
 import { CombatVFX } from '@/scene/CombatVFX';
 import { CameraRig } from '@/scene/CameraRig';
 import { PostAndEnvironment } from '@/scene/PostAndEnvironment';
-import { VolumetricFog } from '@/scene/VolumetricFog';
 
 class CanvasErrorBoundary extends Component<
   { children: ReactNode; resetKey: string },
@@ -125,84 +124,83 @@ export default function Battlefield(props: BattlefieldSceneProps) {
     [s, titleMode]
   );
 
+  const qaMode =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('qa');
+
   return (
     <CanvasErrorBoundary resetKey={`${s.gameId}-${titleMode ? 'title' : 'play'}`}>
       <Canvas
         shadows
-        dpr={[1, 1.5]}
+        dpr={qaMode ? 1 : [1, 1.5]}
         camera={{
-          position: [center.x - 28, 24, center.z + 36],
-          fov: 46,
-          near: 0.3,
+          position: [center.x - 8, 42, center.z + 38],
+          fov: 42,
+          near: 0.4,
           far: 540,
         }}
         gl={{
-          antialias: true,
+          antialias: !qaMode,
+          preserveDrawingBuffer: qaMode,
           powerPreference: 'high-performance',
           toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.24,
+          toneMappingExposure: 1.12,
         }}
       >
-        <color attach="background" args={['#09111c']} />
+        <color attach="background" args={['#06111b']} />
         {cameraMode !== 'tactical' && (
-          <fogExp2 attach="fog" args={['#0e1728', s.round === 2 ? 0.0092 : 0.0062]} />
+          <fog attach="fog" args={['#07141f', 135, 340]} />
         )}
 
-        {/* Shattered Teeth Dual-Tone Dramatic Lighting: Western Sunset Rim + Eastern Arcane Glow */}
-        <hemisphereLight args={['#a4bce0', '#183440', 1.15]} />
+        {/* Crisp High-Contrast 2.5D Tabletop Lighting: Warm Western Key + Eastern Amethyst Rim */}
+        <hemisphereLight args={['#b2cce0', '#0a1c28', 1.1]} />
         <directionalLight
-          position={[center.x - 48, 38, center.z - 26]}
-          intensity={2.45}
-          color="#ffd0a1"
+          position={[center.x - 42, 56, center.z - 26]}
+          intensity={2.25}
+          color="#ffe0ba"
           castShadow
-          shadow-mapSize-width={2048}
-          shadow-mapSize-height={2048}
-          shadow-camera-near={6}
+          shadow-mapSize-width={1024}
+          shadow-mapSize-height={1024}
+          shadow-camera-near={8}
           shadow-camera-far={220}
           shadow-camera-left={-72}
           shadow-camera-right={72}
           shadow-camera-top={72}
           shadow-camera-bottom={-72}
-          shadow-bias={-0.0006}
+          shadow-bias={-0.0005}
         />
         <directionalLight
-          position={[center.x + 56, 28, center.z + 20]}
-          intensity={1.65}
-          color="#c49eff"
+          position={[center.x + 56, 34, center.z + 18]}
+          intensity={0.95}
+          color="#b694ff"
+        />
+
+        <SkyAndAtmosphere center={center} round={s.round} reduced={reduced} />
+
+        <OceanShader
+          s={s}
+          center={center}
+          astrolabePos={astrolabePos}
+          tactical={cameraMode === 'tactical'}
+          reduced={reduced}
+        />
+
+        <MeridianAstrolabe
+          position={[astrolabePos.x, astrolabePos.y, astrolabePos.z]}
+          corridorOpen={corridorOpen}
+          defenseCharges={s.defenseCharges}
+          reduced={reduced}
         />
 
         <Suspense fallback={null}>
-          <SkyAndAtmosphere center={center} round={s.round} reduced={reduced} />
-
-          <OceanShader
-            s={s}
-            center={center}
-            astrolabePos={astrolabePos}
-            tactical={cameraMode === 'tactical'}
-            reduced={reduced}
-          />
-
-          <MeridianAstrolabe
-            position={[astrolabePos.x, astrolabePos.y, astrolabePos.z]}
-            corridorOpen={corridorOpen}
-            defenseCharges={s.defenseCharges}
-            reduced={reduced}
-          />
-
-          <TerrainFeatures
+          <IllustratedTerrain
             s={s}
             corridorOpen={corridorOpen}
             reduced={reduced}
           />
+        </Suspense>
 
-          <VolumetricFog
-            s={s}
-            center={center}
-            astrolabePos={astrolabePos}
-            corridorOpen={corridorOpen}
-            reduced={reduced}
-          />
-
+        <Suspense fallback={null}>
           <TacticalOverlays
             s={s}
             center={center}

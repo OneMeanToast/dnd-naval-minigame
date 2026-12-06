@@ -31,11 +31,11 @@ export function MeridianAstrolabe({
 
   const monoliths = useMemo(
     () =>
-      Array.from({ length: 8 }, (_, i) => {
-        const angle = (i / 8) * Math.PI * 2 + 0.35;
-        const r = 10.5 + (i % 3) * 2.8;
-        const y = 3.5 + (i % 4) * 2.4;
-        const s = 0.72 + (i % 3) * 0.4;
+      Array.from({ length: 6 }, (_, i) => {
+        const angle = (i / 6) * Math.PI * 2 + 0.35;
+        const r = 7.4;
+        const y = 3.2 + (i % 2) * 1.1;
+        const s = 0.55;
         return { angle, r, y, s };
       }),
     []
@@ -362,7 +362,7 @@ export function MeridianAstrolabe({
         )}
       </group>
 
-      {/* Orbiting Floating Monolith Crags (ref 33) */}
+      {/* Orbiting Sleek Aeorian Runic Crystal Pylons */}
       <group ref={monolithsRef}>
         {monoliths.map((m, idx) => (
           <group
@@ -370,20 +370,25 @@ export function MeridianAstrolabe({
             position={[Math.cos(m.angle) * m.r, m.y, Math.sin(m.angle) * m.r]}
             scale={m.s}
           >
-            <mesh position={[0, 0.7, 0]} scale={[1, 1.5, 0.9]}>
-              <dodecahedronGeometry args={[0.95, 1]} />
+            <mesh position={[0, 0.2, 0]}>
+              <octahedronGeometry args={[0.62, 0]} />
               <meshStandardMaterial
-                map={basalt.map}
-                normalMap={basalt.normalMap}
-                color="#2c3445"
-                roughness={0.85}
+                map={metal.map}
+                normalMap={metal.normalMap}
+                color="#26283b"
+                metalness={0.85}
+                roughness={0.28}
               />
             </mesh>
-            <mesh position={[0, -0.8, 0]} rotation={[Math.PI, 0, 0]}>
-              <coneGeometry args={[0.85, 2.2, 7]} />
-              <meshStandardMaterial color="#1d2433" roughness={0.9} />
+            <mesh position={[0, 0.2, 0]} rotation={[Math.PI / 2, 0, 0]}>
+              <torusGeometry args={[0.82, 0.06, 8, 24]} />
+              <meshStandardMaterial
+                color="#e5be6d"
+                metalness={0.94}
+                roughness={0.18}
+              />
             </mesh>
-            <mesh position={[0, 2.05, 0]}>
+            <mesh position={[0, 1.05, 0]}>
               <octahedronGeometry args={[0.24, 0]} />
               <meshStandardMaterial
                 color="#ffffff"

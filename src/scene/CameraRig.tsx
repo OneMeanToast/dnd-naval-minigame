@@ -30,7 +30,7 @@ export function CameraRig({
 
   const desiredTarget = useRef<THREE.Vector3>(center.clone());
   const desiredCam = useRef<THREE.Vector3>(
-    new THREE.Vector3(center.x - 28, 24, center.z + 36)
+    new THREE.Vector3(center.x - 10, 42, center.z + 38)
   );
   const animating = useRef(false);
   const shakeEnergy = useRef(0);
@@ -42,11 +42,14 @@ export function CameraRig({
     const tgt = (focus ?? center).clone();
     desiredTarget.current.copy(tgt);
     if (cameraMode === 'tactical') {
-      desiredCam.current.set(tgt.x, focus ? 38 : 76, tgt.z + 2.4);
+      // Crisp top-down D&D battlemap chart view
+      desiredCam.current.set(tgt.x, focus ? 32 : 76, tgt.z + (focus ? 4.5 : 8.5));
     } else if (focus) {
-      desiredCam.current.set(tgt.x - 10.5, 11.2, tgt.z + 13.5);
+      // Zoomed-in 2.5D tabletop close-up highlighting 3D miniature ship + illustrated islands
+      desiredCam.current.set(tgt.x - 3.5, 16.5, tgt.z + 16.5);
     } else {
-      desiredCam.current.set(tgt.x - 28, 24, tgt.z + 36);
+      // Elevated 2.5D war-table archipelago overview (south-looking-north so all island art stands upright)
+      desiredCam.current.set(tgt.x - 8, 42, tgt.z + 38);
     }
     animating.current = true;
   }, [center, focus, cameraMode, revision, titleMode]);
@@ -54,7 +57,7 @@ export function CameraRig({
   // Trigger subtle camera shake on critical hits / explosions
   useEffect(() => {
     if (shakeToken > 0 && !reduced) {
-      shakeEnergy.current = 0.5;
+      shakeEnergy.current = 0.45;
     }
   }, [shakeToken, reduced]);
 
@@ -79,14 +82,13 @@ export function CameraRig({
   useFrame((state, delta) => {
     const controls = controlsRef.current;
     if (titleMode) {
-      // Majestic sweeping flyover of the huge mountainous Shattered Teeth archipelago
-      const t = reduced ? 0.45 : state.clock.elapsedTime * 0.07;
-      const rad = 38;
-      const cx = center.x + 4 + Math.cos(t) * rad * 0.95;
-      const cz = center.z + Math.sin(t) * rad * 0.72 + 8;
-      const cy = 16.5 + Math.sin(t * 1.3) * 3.5;
-      camera.position.set(cx, cy, cz);
-      camera.lookAt(center.x + 8, 3.2, center.z);
+      // Stately elevated 2.5D war-table sweep staying south of the archipelago so all illustrated islands face upright
+      const t = reduced ? 0.35 : state.clock.elapsedTime * 0.12;
+      const sweepX = Math.sin(t) * 26;
+      const depthZ = 34 + Math.cos(t * 0.7) * 6;
+      const heightY = 30 + Math.sin(t * 0.9) * 3.5;
+      camera.position.set(center.x + sweepX, heightY, center.z + depthZ);
+      camera.lookAt(center.x + sweepX * 0.45, 0.8, center.z - 2);
       return;
     }
 
@@ -118,7 +120,9 @@ export function CameraRig({
         camera.getWorldDirection(forward);
         forward.y = 0;
         forward.normalize();
-        const right = new THREE.Vector3().crossVectors(forward, THREE.Object3D.DEFAULT_UP).normalize();
+        const right = new THREE.Vector3()
+          .crossVectors(forward, THREE.Object3D.DEFAULT_UP)
+          .normalize();
         const move = new THREE.Vector3()
           .addScaledVector(right, dx)
           .addScaledVector(forward, -dz);
@@ -131,8 +135,8 @@ export function CameraRig({
     // Brief cinematic shake decay
     if (shakeEnergy.current > 0.01) {
       const amt = shakeEnergy.current;
-      camera.position.x += Math.sin(state.clock.elapsedTime * 55) * amt * 0.45;
-      camera.position.y += Math.cos(state.clock.elapsedTime * 48) * amt * 0.32;
+      camera.position.x += Math.sin(state.clock.elapsedTime * 55) * amt * 0.42;
+      camera.position.y += Math.cos(state.clock.elapsedTime * 48) * amt * 0.28;
       shakeEnergy.current = Math.max(0, shakeEnergy.current - delta * 1.6);
     }
   });
@@ -143,10 +147,10 @@ export function CameraRig({
       makeDefault
       enabled={!titleMode}
       target={center}
-      maxPolarAngle={Math.PI / 2.22}
-      minPolarAngle={0.14}
-      minDistance={8}
-      maxDistance={155}
+      maxPolarAngle={Math.PI / 2.65}
+      minPolarAngle={0.12}
+      minDistance={10}
+      maxDistance={145}
       enableDamping={!reduced}
       dampingFactor={0.08}
       onStart={() => {

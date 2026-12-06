@@ -10,6 +10,7 @@ import { getOceanHeight, getOceanSlope, SCENE_SCALE, sceneWorld } from './sceneT
 import {
   getAeorianMetalPBR,
   getBasaltPBR,
+  getGlowSpriteTexture,
   getIronwoodPBR,
   getKrynSailPBR,
   getSeafoamTexture,
@@ -1185,6 +1186,7 @@ export function ShipUnit({
   const wakeRef = useRef<THREE.Mesh>(null);
   const reticleRef = useRef<THREE.Mesh>(null);
   const foamMap = useMemo(() => getSeafoamTexture(), []);
+  const glowSprite = useMemo(() => getGlowSpriteTexture(), []);
 
   const dest = sceneWorld(f.position);
   const initialPos = useRef<[number, number, number]>([dest.x, 0.05, dest.z]);
@@ -1298,14 +1300,26 @@ export function ShipUnit({
     <group
       ref={rootRef}
       position={initialPos.current}
-      scale={1.32}
+      scale={1.42}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
       }}
     >
+      {/* Soft Feathered Tabletop Miniature Contact Shadow on Ocean Surface */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.08, 0.04, 0.1]}>
+        <planeGeometry args={[2.1, 2.1]} />
+        <meshBasicMaterial
+          alphaMap={glowSprite}
+          color="#02090f"
+          transparent
+          opacity={0.62}
+          depthWrite={false}
+        />
+      </mesh>
+
       {/* Diegetic Base Ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
         <ringGeometry args={[selected || isActive ? 0.8 : 0.68, selected || isActive ? 0.9 : 0.74, 36]} />
         <meshBasicMaterial
           color={ringColor}
@@ -1333,16 +1347,18 @@ export function ShipUnit({
 
       {/* Ship Hull & Facing Pivot */}
       <group ref={hullPivotRef}>
-        {/* Textured Lacy Foam Wake Ribbon behind moving vessel */}
+        {/* Delicate Additive Lacy Foam Wake behind moving vessel */}
         {!f.static && (
           <mesh ref={wakeRef} position={[-1.08, 0.06, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 2]}>
-            <coneGeometry args={[0.62, 1.75, 3]} />
+            <coneGeometry args={[0.56, 1.65, 3]} />
             <meshBasicMaterial
               map={foamMap}
-              color="#d4f4fa"
+              alphaMap={foamMap}
+              color="#9ce8f5"
               transparent
-              opacity={0.24}
+              opacity={0.28}
               depthWrite={false}
+              blending={THREE.AdditiveBlending}
             />
           </mesh>
         )}

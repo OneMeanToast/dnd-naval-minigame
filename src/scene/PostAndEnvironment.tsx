@@ -117,10 +117,29 @@ export function PostAndEnvironment({ reduced }: { reduced: boolean }) {
     };
   }, [gl, scene]);
 
-  // 2. Build HDR HalfFloat EffectComposer with selective UnrealBloomPass
+  // 2. Build HDR HalfFloat EffectComposer with selective UnrealBloomPass on hardware GPUs
   const vignettePass = useMemo(() => new ShaderPass(VIGNETTE_GRADE_SHADER), []);
 
+  const isSoftwareRenderer = useMemo(() => {
+    try {
+      const ctx = gl.getContext();
+      const dbg = ctx.getExtension('WEBGL_debug_renderer_info');
+      const rendererStr = dbg
+        ? String(ctx.getParameter(dbg.UNMASKED_RENDERER_WEBGL) ?? '')
+        : String(ctx.getParameter(ctx.RENDERER) ?? '');
+      return /swiftshader|llvmpipe|software|mesa/i.test(rendererStr);
+    } catch {
+      return false;
+    }
+  }, [gl]);
+
   useEffect(() => {
+    if (isSoftwareRenderer) {
+      composerRef.current = null;
+      bloomRef.current = null;
+      return;
+    }
+
     const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
     const rt = new THREE.WebGLRenderTarget(
       Math.max(1, Math.floor(size.width * pixelRatio)),
@@ -138,11 +157,12 @@ export function PostAndEnvironment({ reduced }: { reduced: boolean }) {
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(size.width, size.height),
-      reduced ? 0.35 : 0.62, // strength
-      0.55, // radius
-      0.92 // high HDR threshold -> ONLY true emissive lanterns/lava/Astrolabe glow!
+      reduced ? 0.24 : 0.42, // crisp restrained bloom — never washes out illustrated art
+      0.45, // radius
+      0.96 // high HDR threshold -> ONLY true emissive lanterns/lava/Astrolabe/blasts glow
     );
     const outputPass = new OutputPass();
+    vignettePass.uniforms.uVignetteStrength.value = 0.24;
 
     composer.addPass(renderPass);
     composer.addPass(bloomPass);
@@ -159,7 +179,7 @@ export function PostAndEnvironment({ reduced }: { reduced: boolean }) {
       composerRef.current = null;
       bloomRef.current = null;
     };
-  }, [gl, scene, camera, vignettePass, reduced, size.width, size.height]);
+  }, [gl, scene, camera, vignettePass, reduced, size.width, size.height, isSoftwareRenderer]);
 
   useEffect(() => {
     if (composerRef.current) {
@@ -170,10 +190,12 @@ export function PostAndEnvironment({ reduced }: { reduced: boolean }) {
     }
   }, [size.width, size.height]);
 
-  // Priority 1 takes over rendering from R3F's default render pass cleanly
+  // Priority 1 takes over rendering cleanly when hardware composer is active
   useFrame(() => {
     if (composerRef.current) {
       composerRef.current.render();
+    } else if (isSoftwareRenderer) {
+      gl.render(scene, camera);
     }
   }, 1);
 
