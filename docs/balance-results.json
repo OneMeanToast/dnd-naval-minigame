@@ -15,13 +15,13 @@
     {
       "scenario": "shattered",
       "runs": 20,
-      "victories": 17,
-      "decisive": 9,
-      "partial": 8,
-      "defeats": 3,
+      "victories": 20,
+      "decisive": 15,
+      "partial": 5,
+      "defeats": 0,
       "withdrawals": 0,
       "stalls": 0,
-      "averageRounds": 8.5
+      "averageRounds": 6.95
     }
   ],
   "rows": [
@@ -189,153 +189,153 @@
       "scenario": "shattered",
       "seed": 1,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 396,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 2,
       "outcome": "decisive_victory",
-      "rounds": 9,
-      "commands": 444,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 291,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 3,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 387,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 303,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 4,
       "outcome": "partial_victory",
       "rounds": 10,
-      "commands": 497,
-      "krynSurvivors": 3
+      "commands": 495,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 5,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 399,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 6,
-      "outcome": "partial_victory",
-      "rounds": 9,
-      "commands": 424,
-      "krynSurvivors": 4
+      "outcome": "decisive_victory",
+      "rounds": 6,
+      "commands": 299,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 7,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 396,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 8,
       "outcome": "partial_victory",
-      "rounds": 10,
-      "commands": 499,
-      "krynSurvivors": 4
+      "rounds": 11,
+      "commands": 511,
+      "krynSurvivors": 5
     },
     {
       "scenario": "shattered",
       "seed": 9,
-      "outcome": "partial_victory",
-      "rounds": 8,
-      "commands": 376,
-      "krynSurvivors": 4
+      "outcome": "decisive_victory",
+      "rounds": 7,
+      "commands": 352,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 10,
-      "outcome": "defeat",
-      "rounds": 8,
-      "commands": 408,
-      "krynSurvivors": 4
+      "outcome": "decisive_victory",
+      "rounds": 6,
+      "commands": 291,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 11,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 376,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 299,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 12,
       "outcome": "partial_victory",
-      "rounds": 10,
-      "commands": 466,
-      "krynSurvivors": 4
+      "rounds": 9,
+      "commands": 449,
+      "krynSurvivors": 5
     },
     {
       "scenario": "shattered",
       "seed": 13,
-      "outcome": "defeat",
-      "rounds": 7,
-      "commands": 387,
-      "krynSurvivors": 3
+      "outcome": "decisive_victory",
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 14,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 395,
-      "krynSurvivors": 6
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 15,
-      "outcome": "defeat",
-      "rounds": 8,
-      "commands": 425,
-      "krynSurvivors": 3
+      "outcome": "decisive_victory",
+      "rounds": 7,
+      "commands": 348,
+      "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 16,
       "outcome": "partial_victory",
-      "rounds": 10,
-      "commands": 498,
-      "krynSurvivors": 2
+      "rounds": 8,
+      "commands": 406,
+      "krynSurvivors": 5
     },
     {
       "scenario": "shattered",
       "seed": 17,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 392,
-      "krynSurvivors": 5
+      "rounds": 6,
+      "commands": 299,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
       "seed": 18,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "commands": 384,
+      "rounds": 6,
+      "commands": 295,
       "krynSurvivors": 6
     },
     {
       "scenario": "shattered",
       "seed": 19,
-      "outcome": "partial_victory",
-      "rounds": 8,
-      "commands": 384,
-      "krynSurvivors": 4
+      "outcome": "decisive_victory",
+      "rounds": 6,
+      "commands": 295,
+      "krynSurvivors": 7
     },
     {
       "scenario": "shattered",
@@ -343,7 +343,7 @@
       "outcome": "partial_victory",
       "rounds": 9,
       "commands": 453,
-      "krynSurvivors": 3
+      "krynSurvivors": 5
     }
   ]
 }

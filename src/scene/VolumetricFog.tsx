@@ -3,8 +3,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GameState } from '@/game/types';
-import { world } from '@/game/hex';
-import { seeded01 } from './sceneTypes';
+import { sceneWorld, seeded01 } from './sceneTypes';
 import { getCloudPuffTexture } from './pbrTextures';
 
 const MIST_VERT = /* glsl */ `
@@ -290,11 +289,11 @@ export function VolumetricFog({
     return s.terrain
       .filter((t) => t.terrain === 'volcanic_island')
       .map((t, idx) => {
-        const p = world(t.hex);
+        const p = sceneWorld(t.hex);
         const seed = (t.hex.q * 73856093) ^ (t.hex.r * 19349663) ^ (idx * 83492791);
-        return { x: p.x, y: 1.65, z: p.z, seed };
+        return { x: p.x, y: 3.4, z: p.z, seed };
       })
-      .filter((_, idx) => idx % 2 === 0);
+      .filter((_, idx) => idx % 3 === 0);
   }, [s.terrain]);
 
   useFrame((state, delta) => {
@@ -315,8 +314,8 @@ export function VolumetricFog({
   return (
     <group>
       {/* Low rolling sea-mist layer hugging the straits & rocky island bases */}
-      <mesh position={[center.x + 2, 0.68, center.z]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[145, 130]} />
+      <mesh position={[center.x + 4, 0.85, center.z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[290, 250]} />
         <shaderMaterial
           ref={matLow}
           vertexShader={MIST_VERT}
@@ -328,8 +327,8 @@ export function VolumetricFog({
       </mesh>
 
       {/* Mid-altitude misty cloud veil drifting around the mountain peaks */}
-      <mesh position={[center.x + 4, 2.55, center.z]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[165, 145]} />
+      <mesh position={[center.x + 8, 3.6, center.z]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[320, 280]} />
         <shaderMaterial
           ref={matHigh}
           vertexShader={MIST_VERT}

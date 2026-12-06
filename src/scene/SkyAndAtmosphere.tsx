@@ -4,6 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { seeded01 } from './sceneTypes';
 import { getBasaltPBR, getCloudPuffTexture, getGlowSpriteTexture } from './pbrTextures';
+import { getArchipelagoTerrainMaterial } from './IslandTerrainMaterial';
 
 const SKY_VERT = /* glsl */ `
   varying vec3 vDir;
@@ -159,28 +160,20 @@ function HorizonMountainRange({
     () => buildHorizonRangeGeometry(seed, width, height, depth),
     [seed, width, height, depth]
   );
-  const basalt = useMemo(() => getBasaltPBR(), []);
+  const terrainMat = useMemo(() => getArchipelagoTerrainMaterial(), []);
   const cloudPuff = useMemo(() => getCloudPuffTexture(), []);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh geometry={geo}>
-        <meshStandardMaterial
-          map={basalt.map}
-          normalMap={basalt.normalMap}
-          vertexColors
-          roughness={0.92}
-          metalness={0.05}
-        />
-      </mesh>
+      <mesh geometry={geo} material={terrainMat} />
       {/* Cloud bank wrapping the base of the distant mountain massif (ref 33) */}
-      <mesh position={[0, 1.4, depth * 0.25]} rotation={[-Math.PI / 2, 0, seed * 4]}>
-        <planeGeometry args={[width * 1.15, depth * 1.15]} />
+      <mesh position={[0, 2.6, depth * 0.25]} rotation={[-Math.PI / 2, 0, seed * 4]}>
+        <planeGeometry args={[width * 1.2, depth * 1.25]} />
         <meshBasicMaterial
           map={cloudPuff}
           color="#7d96b8"
           transparent
-          opacity={0.28}
+          opacity={0.32}
           depthWrite={false}
         />
       </mesh>
@@ -188,12 +181,12 @@ function HorizonMountainRange({
       {hasLights && (
         <>
           {[-0.22, 0.05, 0.26].map((offset, idx) => (
-            <mesh key={idx} position={[offset * width, 1.8 + idx * 0.85, depth * 0.12]}>
-              <sphereGeometry args={[0.18, 6, 6]} />
+            <mesh key={idx} position={[offset * width, 2.8 + idx * 1.4, depth * 0.14]}>
+              <sphereGeometry args={[0.28, 6, 6]} />
               <meshStandardMaterial
                 color="#ffebc2"
                 emissive={idx === 1 ? '#b26eff' : '#ffaa38'}
-                emissiveIntensity={3.0}
+                emissiveIntensity={3.2}
                 toneMapped={false}
               />
             </mesh>
@@ -274,11 +267,11 @@ function CirclingDrakes({
   const groupRef = useRef<THREE.Group>(null);
   const drakes = useMemo(
     () =>
-      Array.from({ length: 6 }, (_, i) => ({
-        radius: 18 + (i % 3) * 8,
-        height: 12.5 + (i % 4) * 2.2,
-        speed: 0.14 + (i % 3) * 0.04,
-        phase: (i / 6) * Math.PI * 2,
+      Array.from({ length: 8 }, (_, i) => ({
+        radius: 30 + (i % 4) * 10,
+        height: 16.5 + (i % 4) * 2.8,
+        speed: 0.1 + (i % 3) * 0.03,
+        phase: (i / 8) * Math.PI * 2,
       })),
     []
   );
@@ -292,11 +285,11 @@ function CirclingDrakes({
       const angle = t * d.speed + d.phase;
       child.position.set(
         center.x + Math.cos(angle) * d.radius,
-        d.height + Math.sin(t * 1.1 + d.phase) * 0.6,
+        d.height + Math.sin(t * 1.1 + d.phase) * 0.85,
         center.z + Math.sin(angle) * d.radius
       );
       child.rotation.y = -angle;
-      const flap = Math.sin(t * 6.2 + d.phase * 4) * 0.42;
+      const flap = Math.sin(t * 5.8 + d.phase * 4) * 0.42;
       const leftWing = child.children[1];
       const rightWing = child.children[2];
       if (leftWing) leftWing.rotation.z = flap;
@@ -307,7 +300,7 @@ function CirclingDrakes({
   return (
     <group ref={groupRef}>
       {drakes.map((_, idx) => (
-        <group key={idx} scale={0.44}>
+        <group key={idx} scale={0.65}>
           <mesh rotation={[Math.PI / 2, 0, 0]}>
             <coneGeometry args={[0.22, 1.4, 4]} />
             <meshStandardMaterial color="#1e1b26" roughness={0.85} />
@@ -336,15 +329,15 @@ function AmbientEmbers({
   reduced: boolean;
 }) {
   const pointsRef = useRef<THREE.Points>(null);
-  const count = 240;
+  const count = 340;
 
   const { positions, colors } = useMemo(() => {
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = center.x + (seeded01(i * 11 + 1) - 0.5) * 72;
-      pos[i * 3 + 1] = 0.6 + seeded01(i * 11 + 2) * 18;
-      pos[i * 3 + 2] = center.z + (seeded01(i * 11 + 3) - 0.5) * 60;
+      pos[i * 3] = center.x + (seeded01(i * 11 + 1) - 0.5) * 145;
+      pos[i * 3 + 1] = 0.8 + seeded01(i * 11 + 2) * 26;
+      pos[i * 3 + 2] = center.z + (seeded01(i * 11 + 3) - 0.5) * 115;
       const isArcane = seeded01(i * 11 + 4) > 0.5;
       if (isArcane) {
         col[i * 3] = 0.76;
@@ -363,14 +356,14 @@ function AmbientEmbers({
     if (!pointsRef.current || reduced) return;
     const attr = pointsRef.current.geometry.attributes.position as THREE.BufferAttribute;
     const arr = attr.array as Float32Array;
-    const speedY = ashStorm ? 1.2 : 0.44;
-    const windX = ashStorm ? -1.45 : 0.38;
+    const speedY = ashStorm ? 1.45 : 0.52;
+    const windX = ashStorm ? -1.85 : 0.48;
     for (let i = 0; i < count; i++) {
       arr[i * 3] += delta * windX;
       arr[i * 3 + 1] += delta * speedY * (0.5 + (i % 5) * 0.15);
-      if (arr[i * 3 + 1] > 19) {
-        arr[i * 3 + 1] = 0.4;
-        arr[i * 3] = center.x + (seeded01(i * 19 + 7) - 0.5) * 72;
+      if (arr[i * 3 + 1] > 27) {
+        arr[i * 3 + 1] = 0.6;
+        arr[i * 3] = center.x + (seeded01(i * 19 + 7) - 0.5) * 145;
       }
     }
     attr.needsUpdate = true;
@@ -429,7 +422,7 @@ export function SkyAndAtmosphere({
     );
   });
 
-  // Ring the entire distant archipelago with sculpted volcanic mountain ranges!
+  // Ring the entire distant archipelago with monumental sculpted volcanic mountain ranges!
   const ranges = useMemo(() => {
     const items: {
       pos: [number, number, number];
@@ -440,19 +433,18 @@ export function SkyAndAtmosphere({
       seed: number;
       hasLights: boolean;
     }[] = [];
-    const count = 12;
+    const count = 14;
     for (let i = 0; i < count; i++) {
-      const angle = (i / count) * Math.PI * 2 + 0.18;
-      // Leave a slightly wider sightline directly behind the Meridian Astrolabe east
-      const dist = 58 + seeded01(i * 31 + 2) * 22 + (Math.cos(angle) > 0.75 ? 16 : 0);
+      const angle = (i / count) * Math.PI * 2 + 0.14;
+      const dist = 108 + seeded01(i * 31 + 2) * 34 + (Math.cos(angle) > 0.72 ? 26 : 0);
       const x = center.x + Math.cos(angle) * dist;
       const z = center.z + Math.sin(angle) * dist;
       items.push({
         pos: [x, 0, z],
         rotY: -angle + Math.PI / 2,
-        w: 32 + seeded01(i * 19) * 18,
-        h: 11 + seeded01(i * 23) * 14,
-        d: 14 + seeded01(i * 29) * 8,
+        w: 58 + seeded01(i * 19) * 30,
+        h: 19 + seeded01(i * 23) * 20,
+        d: 24 + seeded01(i * 29) * 14,
         seed: seeded01(i * 41) * 10,
         hasLights: i % 2 === 0,
       });
@@ -462,16 +454,16 @@ export function SkyAndAtmosphere({
 
   // Hovering Shattered Teeth floating sky-islands (ref 33)
   const floatingCrags = useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => {
-      const angle = -0.85 + (i / 6) * 1.7;
-      const dist = 46 + (i % 3) * 14;
+    return Array.from({ length: 9 }, (_, i) => {
+      const angle = -1.05 + (i / 8) * 2.1;
+      const dist = 78 + (i % 3) * 22;
       return {
         pos: [
           center.x + Math.cos(angle) * dist,
-          10.5 + (i % 4) * 3.5,
+          16.5 + (i % 4) * 5.2,
           center.z + Math.sin(angle) * dist,
         ] as [number, number, number],
-        scale: 0.75 + (i % 3) * 0.42,
+        scale: 1.2 + (i % 3) * 0.65,
         seed: seeded01(i * 53 + 9),
       };
     });
@@ -479,7 +471,7 @@ export function SkyAndAtmosphere({
 
   return (
     <>
-      <mesh position={[center.x, 0, center.z]} scale={210}>
+      <mesh position={[center.x, 0, center.z]} scale={380}>
         <sphereGeometry args={[1, 36, 24]} />
         <shaderMaterial
           ref={skyMat}

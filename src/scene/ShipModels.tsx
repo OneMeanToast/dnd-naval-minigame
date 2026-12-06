@@ -4,10 +4,9 @@ import { useFrame } from '@react-three/fiber';
 import { Html, Line, useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { Formation, Hex } from '@/game/types';
-import { world } from '@/game/hex';
 import { has } from '@/game/engine';
 import { MODEL_ASSETS } from '@/components/modelAssets';
-import { getOceanHeight, getOceanSlope } from './sceneTypes';
+import { getOceanHeight, getOceanSlope, SCENE_SCALE, sceneWorld } from './sceneTypes';
 import {
   getAeorianMetalPBR,
   getBasaltPBR,
@@ -1187,7 +1186,7 @@ export function ShipUnit({
   const reticleRef = useRef<THREE.Mesh>(null);
   const foamMap = useMemo(() => getSeafoamTexture(), []);
 
-  const dest = world(f.position);
+  const dest = sceneWorld(f.position);
   const initialPos = useRef<[number, number, number]>([dest.x, 0.05, dest.z]);
   const targetYaw = -f.facing * (Math.PI / 3);
   const currentYaw = useRef(targetYaw);
@@ -1208,7 +1207,7 @@ export function ShipUnit({
     if (recentPath && recentPath.stamp !== lastPathStamp.current && !reduced) {
       lastPathStamp.current = recentPath.stamp;
       waypoints.current = recentPath.path.map((h) => {
-        const w = world(h);
+        const w = sceneWorld(h);
         return new THREE.Vector3(w.x, 0, w.z);
       });
     }
@@ -1227,13 +1226,13 @@ export function ShipUnit({
       const dz = nextWp.z - group.position.z;
       const dist = Math.hypot(dx, dz);
 
-      if (dist > 0.05) {
+      if (dist > 0.06) {
         isSailing.current = true;
-        const moveStep = Math.min(dist, delta * 4.4 * speed);
+        const moveStep = Math.min(dist, delta * 4.8 * SCENE_SCALE * speed);
         group.position.x += (dx / dist) * moveStep;
         group.position.z += (dz / dist) * moveStep;
         desiredYaw = Math.atan2(-dz, dx);
-        if (dist < 0.14 && waypoints.current.length > 0) {
+        if (dist < 0.2 && waypoints.current.length > 0) {
           waypoints.current.shift();
         }
       } else {
@@ -1299,6 +1298,7 @@ export function ShipUnit({
     <group
       ref={rootRef}
       position={initialPos.current}
+      scale={1.32}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();

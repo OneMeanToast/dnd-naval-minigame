@@ -2,9 +2,8 @@
 import { Component, ReactNode, Suspense, useMemo } from 'react';
 import { Canvas } from '@react-three/fiber';
 import * as THREE from 'three';
-import { world } from '@/game/hex';
 import { visible } from '@/game/engine';
-import { BattlefieldSceneProps } from '@/scene/sceneTypes';
+import { BattlefieldSceneProps, sceneWorld } from '@/scene/sceneTypes';
 import { OceanShader } from '@/scene/OceanShader';
 import { SkyAndAtmosphere } from '@/scene/SkyAndAtmosphere';
 import { MeridianAstrolabe } from '@/scene/MeridianAstrolabe';
@@ -81,12 +80,12 @@ export default function Battlefield(props: BattlefieldSceneProps) {
   } = props;
 
   const center = useMemo(() => {
-    const p = world({ q: (s.width - 1) / 2, r: (s.height - 1) / 2 });
+    const p = sceneWorld({ q: (s.width - 1) / 2, r: (s.height - 1) / 2 });
     return new THREE.Vector3(p.x, 0, p.z);
   }, [s.width, s.height]);
 
   const astrolabePos = useMemo(() => {
-    const p = world({ q: s.width + 2.8, r: (s.height - 1) / 2 });
+    const p = sceneWorld({ q: s.width + 3.2, r: (s.height - 1) / 2 });
     return new THREE.Vector3(p.x, 0, p.z);
   }, [s.width, s.height]);
 
@@ -94,8 +93,8 @@ export default function Battlefield(props: BattlefieldSceneProps) {
 
   const focus = useMemo(() => {
     if (!focusSelected || !selected) return null;
-    const p = world(selected.position);
-    return new THREE.Vector3(p.x, 0.3, p.z);
+    const p = sceneWorld(selected.position);
+    return new THREE.Vector3(p.x, 0.4, p.z);
   }, [focusSelected, selected]);
 
   const corridorOpen =
@@ -132,10 +131,10 @@ export default function Battlefield(props: BattlefieldSceneProps) {
         shadows
         dpr={[1, 1.5]}
         camera={{
-          position: [center.x - 16, 14.5, center.z + 20],
+          position: [center.x - 28, 24, center.z + 36],
           fov: 46,
-          near: 0.2,
-          far: 260,
+          near: 0.3,
+          far: 540,
         }}
         gl={{
           antialias: true,
@@ -146,28 +145,28 @@ export default function Battlefield(props: BattlefieldSceneProps) {
       >
         <color attach="background" args={['#09111c']} />
         {cameraMode !== 'tactical' && (
-          <fogExp2 attach="fog" args={['#0e1728', s.round === 2 ? 0.0155 : 0.0108]} />
+          <fogExp2 attach="fog" args={['#0e1728', s.round === 2 ? 0.0092 : 0.0062]} />
         )}
 
         {/* Shattered Teeth Dual-Tone Dramatic Lighting: Western Sunset Rim + Eastern Arcane Glow */}
         <hemisphereLight args={['#a4bce0', '#183440', 1.15]} />
         <directionalLight
-          position={[center.x - 28, 24, center.z - 14]}
-          intensity={2.4}
+          position={[center.x - 48, 38, center.z - 26]}
+          intensity={2.45}
           color="#ffd0a1"
           castShadow
-          shadow-mapSize-width={1024}
-          shadow-mapSize-height={1024}
-          shadow-camera-near={4}
-          shadow-camera-far={120}
-          shadow-camera-left={-32}
-          shadow-camera-right={32}
-          shadow-camera-top={32}
-          shadow-camera-bottom={-32}
-          shadow-bias={-0.0008}
+          shadow-mapSize-width={2048}
+          shadow-mapSize-height={2048}
+          shadow-camera-near={6}
+          shadow-camera-far={220}
+          shadow-camera-left={-72}
+          shadow-camera-right={72}
+          shadow-camera-top={72}
+          shadow-camera-bottom={-72}
+          shadow-bias={-0.0006}
         />
         <directionalLight
-          position={[center.x + 34, 18, center.z + 12]}
+          position={[center.x + 56, 28, center.z + 20]}
           intensity={1.65}
           color="#c49eff"
         />

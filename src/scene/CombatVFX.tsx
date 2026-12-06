@@ -3,8 +3,7 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { Html, Line } from '@react-three/drei';
 import * as THREE from 'three';
-import { world } from '@/game/hex';
-import { CombatEffectEvent } from './sceneTypes';
+import { CombatEffectEvent, SCENE_SCALE, sceneWorld } from './sceneTypes';
 
 function VolleyEffect({
   evt,
@@ -18,31 +17,31 @@ function VolleyEffect({
   const flashRef = useRef<THREE.Mesh>(null);
   const age = useRef(0);
 
-  const fromW = useMemo(() => world(evt.from), [evt.from]);
-  const toW = useMemo(() => world(evt.to), [evt.to]);
+  const fromW = useMemo(() => sceneWorld(evt.from), [evt.from]);
+  const toW = useMemo(() => sceneWorld(evt.to), [evt.to]);
 
   const shots = useMemo(() => {
     const yaw = -evt.fromFacing * (Math.PI / 3);
     const sideOffset =
-      evt.weaponArc === 'port' ? -0.35 : evt.weaponArc === 'starboard' ? 0.35 : 0;
+      evt.weaponArc === 'port' ? -0.45 : evt.weaponArc === 'starboard' ? 0.45 : 0;
     const perpX = -Math.sin(yaw) * sideOffset;
     const perpZ = -Math.cos(yaw) * sideOffset;
     const fwdX = Math.cos(yaw);
     const fwdZ = -Math.sin(yaw);
 
-    return [-0.28, 0, 0.28].map((spread, idx) => ({
+    return [-0.35, 0, 0.35].map((spread, idx) => ({
       start: new THREE.Vector3(
         fromW.x + perpX + fwdX * spread,
-        0.55,
+        0.72,
         fromW.z + perpZ + fwdZ * spread
       ),
       end: new THREE.Vector3(
-        toW.x + (evt.hit ? (idx - 1) * 0.2 : (idx - 1) * 0.55 + 0.45),
-        evt.hit ? 0.55 : 0.1,
-        toW.z + (evt.hit ? (idx - 1) * 0.15 : (idx - 1) * 0.45 - 0.35)
+        toW.x + (evt.hit ? (idx - 1) * 0.28 : (idx - 1) * 0.72 + 0.55),
+        evt.hit ? 0.68 : 0.14,
+        toW.z + (evt.hit ? (idx - 1) * 0.22 : (idx - 1) * 0.62 - 0.45)
       ),
       delay: idx * 0.065,
-      arcHeight: 1.5 + idx * 0.25,
+      arcHeight: (1.6 + idx * 0.3) * SCENE_SCALE,
     }));
   }, [fromW, toW, evt.fromFacing, evt.weaponArc, evt.hit]);
 
@@ -177,8 +176,8 @@ function ArcaneAbilityEffect({
 }) {
   const ringRef = useRef<THREE.Mesh>(null);
   const age = useRef(0);
-  const fromW = useMemo(() => world(evt.from), [evt.from]);
-  const toW = useMemo(() => world(evt.to), [evt.to]);
+  const fromW = useMemo(() => sceneWorld(evt.from), [evt.from]);
+  const toW = useMemo(() => sceneWorld(evt.to), [evt.to]);
 
   useFrame((_, delta) => {
     age.current += delta;

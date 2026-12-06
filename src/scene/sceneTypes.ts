@@ -1,4 +1,22 @@
 import { GameState, Hex } from '@/game/types';
+import { fromWorld, world } from '@/game/hex';
+
+/**
+ * Grand 3D visual scale multiplier per hex.
+ * Expands the 3D ocean & archipelago scale (~3.03 world units per hex)
+ * for sweeping volcanic straits and monumental island massifs without
+ * altering the deterministic rules engine coordinates.
+ */
+export const SCENE_SCALE = 1.75;
+
+export function sceneWorld(h: Hex): { x: number; z: number } {
+  const p = world(h);
+  return { x: p.x * SCENE_SCALE, z: p.z * SCENE_SCALE };
+}
+
+export function worldToHex(x: number, z: number): Hex {
+  return fromWorld(x / SCENE_SCALE, z / SCENE_SCALE);
+}
 
 export type InteractionMode = 'select' | 'move' | 'weapon' | 'ability';
 
@@ -64,14 +82,14 @@ export function seeded01(seed: number): number {
  * so ships naturally pitch, roll, and heave on the real sea surface.
  */
 export function getOceanHeight(x: number, z: number, time: number): number {
-  const w1 = Math.sin(x * 0.24 + z * 0.16 + time * 1.15) * 0.12;
-  const w2 = Math.cos(x * 0.15 - z * 0.28 + time * 0.88) * 0.09;
-  const w3 = Math.sin((x - z) * 0.42 + time * 1.65) * 0.045;
+  const w1 = Math.sin(x * 0.16 + z * 0.11 + time * 1.15) * 0.15;
+  const w2 = Math.cos(x * 0.1 - z * 0.19 + time * 0.88) * 0.11;
+  const w3 = Math.sin((x - z) * 0.28 + time * 1.65) * 0.055;
   return w1 + w2 + w3;
 }
 
 export function getOceanSlope(x: number, z: number, time: number): { dx: number; dz: number } {
-  const eps = 0.25;
+  const eps = 0.35;
   const hL = getOceanHeight(x - eps, z, time);
   const hR = getOceanHeight(x + eps, z, time);
   const hD = getOceanHeight(x, z - eps, time);

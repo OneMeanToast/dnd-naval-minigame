@@ -12,9 +12,15 @@ const cache: {
   foamMap?: THREE.CanvasTexture;
   cloudPuff?: THREE.CanvasTexture;
   glowSprite?: THREE.CanvasTexture;
+  palmFrond?: THREE.CanvasTexture;
+  leafCluster?: THREE.CanvasTexture;
+  pineBough?: THREE.CanvasTexture;
+  bark?: THREE.CanvasTexture;
   wood?: PBRTextureSet;
   aeorianMetal?: PBRTextureSet;
   basalt?: PBRTextureSet;
+  mossyStone?: PBRTextureSet;
+  jungleGround?: PBRTextureSet;
   krynSail?: PBRTextureSet;
   transportSail?: PBRTextureSet;
 } = {};
@@ -567,7 +573,273 @@ export function getBasaltPBR(): PBRTextureSet {
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
 
-  const normalMap = heightToNormalTexture(heights, size, 3.6);
+  const normalMap = heightToNormalTexture(heights, size, 3.8);
   cache.basalt = { map, normalMap, roughnessMap };
   return cache.basalt;
 }
+
+/** 512x512 Alpha-Cutout Tropical Palm Frond texture with curved leaflets & sunlit veins. */
+export function getPalmFrondTexture(): THREE.CanvasTexture {
+  if (cache.palmFrond) return cache.palmFrond;
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+
+  // Central rachis stem running bottom -> top
+  ctx.strokeStyle = '#536e30';
+  ctx.lineWidth = 8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(size * 0.5, size * 0.96);
+  ctx.quadraticCurveTo(size * 0.51, size * 0.45, size * 0.5, size * 0.05);
+  ctx.stroke();
+
+  // 22 pairs of sweeping tropical palm leaflets
+  for (let i = 0; i < 22; i++) {
+    const t = i / 21;
+    const y = size * (0.9 - t * 0.82);
+    const span = Math.sin(Math.pow(t, 0.72) * Math.PI) * (size * 0.44) + 18;
+    const droop = 18 + t * 22;
+
+    for (const side of [-1, 1]) {
+      const tipX = size * 0.5 + side * span;
+      const tipY = y - droop;
+      const grad = ctx.createLinearGradient(size * 0.5, y, tipX, tipY);
+      grad.addColorStop(0, '#1e4222');
+      grad.addColorStop(0.55, i % 3 === 0 ? '#2f6532' : '#26582a');
+      grad.addColorStop(1, '#4c863d');
+
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.moveTo(size * 0.5, y + 5);
+      ctx.quadraticCurveTo(
+        size * 0.5 + side * span * 0.55,
+        y - droop * 0.8 - 10,
+        tipX,
+        tipY
+      );
+      ctx.quadraticCurveTo(
+        size * 0.5 + side * span * 0.48,
+        y - droop * 0.25 + 10,
+        size * 0.5,
+        y - 5
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  cache.palmFrond = tex;
+  return tex;
+}
+
+/** 512x512 Alpha-Cutout Rainforest Canopy Foliage Cluster with ragged organic leaf silhouettes. */
+export function getLeafClusterTexture(): THREE.CanvasTexture {
+  if (cache.leafCluster) return cache.leafCluster;
+  const size = 512;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+
+  const leafCount = 95;
+  for (let i = 0; i < leafCount; i++) {
+    const angle = (i * 2.39996) % (Math.PI * 2);
+    const radius = Math.sqrt(i / leafCount) * (size * 0.41);
+    const lx = size * 0.5 + Math.cos(angle) * radius;
+    const ly = size * 0.5 + Math.sin(angle) * radius;
+    const lw = 28 + (i % 7) * 6;
+    const lh = 13 + (i % 5) * 3;
+    const rot = angle + ((i % 5) - 2) * 0.35;
+
+    ctx.save();
+    ctx.translate(lx, ly);
+    ctx.rotate(rot);
+    const palette = ['#173822', '#1f4b2b', '#285e33', '#34713a', '#448240'];
+    const shadeIdx = Math.min(
+      palette.length - 1,
+      Math.floor(((size * 0.5 - ly) / size + 0.5) * 3.2 + (i % 3))
+    );
+    ctx.fillStyle = palette[Math.max(0, shadeIdx)];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, lw, lh, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle sunlit midrib leaf vein
+    ctx.strokeStyle = 'rgba(130, 195, 108, 0.25)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-lw * 0.7, 0);
+    ctx.lineTo(lw * 0.7, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  cache.leafCluster = tex;
+  return tex;
+}
+
+/** 256x256 Alpha-Cutout Wind-Swept Coastal Cliff Pine Bough texture. */
+export function getPineBoughTexture(): THREE.CanvasTexture {
+  if (cache.pineBough) return cache.pineBough;
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.clearRect(0, 0, size, size);
+
+  for (let i = 0; i < 64; i++) {
+    const a = (i / 64) * Math.PI * 2;
+    const len = 58 + (i % 5) * 14;
+    ctx.strokeStyle = i % 3 === 0 ? '#1b3e2b' : i % 3 === 1 ? '#254e34' : '#316140';
+    ctx.lineWidth = 4 + (i % 3);
+    ctx.beginPath();
+    ctx.moveTo(128, 128);
+    ctx.lineTo(128 + Math.cos(a) * len, 128 + Math.sin(a) * len);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cache.pineBough = tex;
+  return tex;
+}
+
+/** 256x256 Gnarled Tropical Bark texture. */
+export function getTreeBarkTexture(): THREE.CanvasTexture {
+  if (cache.bark) return cache.bark;
+  const size = 256;
+  const [c, ctx] = makeCanvas(size, size);
+  ctx.fillStyle = '#3d3026';
+  ctx.fillRect(0, 0, size, size);
+  for (let y = 0; y < size; y += 12) {
+    ctx.fillStyle = y % 24 === 0 ? '#4d3d30' : '#2f241c';
+    ctx.fillRect(0, y, size, 9);
+    ctx.fillStyle = '#201812';
+    ctx.fillRect(0, y + 9, size, 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cache.bark = tex;
+  return tex;
+}
+
+/** 512x512 Weathered Ancient Aeorian Mossy Stone Masonry (Albedo + Normal + Roughness). */
+export function getMossyStonePBR(): PBRTextureSet {
+  if (cache.mossyStone) return cache.mossyStone;
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  const rowH = 64;
+  const colW = 128;
+
+  for (let y = 0; y < size; y++) {
+    const row = Math.floor(y / rowH);
+    const ly = y % rowH;
+    for (let x = 0; x < size; x++) {
+      const shiftedX = (x + (row % 2) * (colW / 2)) % size;
+      const lx = shiftedX % colW;
+      const mortar = lx < 4 || ly < 4 || lx > colW - 4 || ly > rowH - 4;
+      const grain = periodicNoise((x / size) * 24, (y / size) * 24, 24, 313);
+      heights[y * size + x] = mortar ? 0.12 : 0.6 + grain * 0.35;
+    }
+  }
+
+  aCtx.fillStyle = '#272c2b';
+  aCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(215,215,215)';
+  rCtx.fillRect(0, 0, size, size);
+
+  for (let r = 0; r < size / rowH; r++) {
+    for (let col = 0; col < size / colW + 1; col++) {
+      const bx = col * colW - (r % 2) * (colW / 2);
+      const by = r * rowH;
+      const v = 78 + ((r * 17 + col * 29) % 24);
+      aCtx.fillStyle = `rgb(${v},${v + 2},${v - 2})`;
+      aCtx.fillRect(bx + 4, by + 4, colW - 8, rowH - 8);
+      // Creeping moss along top edges of ancient blocks
+      if ((r + col) % 2 === 0) {
+        aCtx.fillStyle = 'rgba(42, 86, 48, 0.58)';
+        aCtx.fillRect(bx + 4, by + 4, colW - 8, 12 + ((r * 7) % 10));
+      }
+      // Subtle weathered gold Aeorian trim carving on alternating courses
+      if (r % 4 === 1) {
+        aCtx.fillStyle = 'rgba(196, 158, 90, 0.45)';
+        aCtx.fillRect(bx + 10, by + rowH / 2 - 2, colW - 20, 4);
+      }
+    }
+  }
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 3.0);
+  cache.mossyStone = { map, normalMap, roughnessMap };
+  return cache.mossyStone;
+}
+
+/** 512x512 Shattered Teeth Tropical Jungle Floor & Moss PBR Set. */
+export function getJungleGroundPBR(): PBRTextureSet {
+  if (cache.jungleGround) return cache.jungleGround;
+  const size = 512;
+  const [albedoC, aCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+  const aImg = aCtx.createImageData(size, size);
+  const rImg = rCtx.createImageData(size, size);
+
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const v = y / size;
+      const n1 = periodicNoise(u * 8, v * 8, 8, 401);
+      const n2 = periodicNoise(u * 24, v * 24, 24, 521);
+      const n3 = periodicNoise(u * 64, v * 64, 64, 619);
+      const h = n1 * 0.45 + n2 * 0.35 + n3 * 0.2;
+      heights[y * size + x] = h;
+      const idx = (y * size + x) * 4;
+      aImg.data[idx] = Math.round(28 + h * 46);
+      aImg.data[idx + 1] = Math.round(58 + h * 76);
+      aImg.data[idx + 2] = Math.round(32 + h * 34);
+      aImg.data[idx + 3] = 255;
+
+      const rv = Math.round(200 + n3 * 45);
+      rImg.data[idx] = rv;
+      rImg.data[idx + 1] = rv;
+      rImg.data[idx + 2] = rv;
+      rImg.data[idx + 3] = 255;
+    }
+  }
+  aCtx.putImageData(aImg, 0, 0);
+  rCtx.putImageData(rImg, 0, 0);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 2.4);
+  cache.jungleGround = { map, normalMap, roughnessMap };
+  return cache.jungleGround;
+}
+

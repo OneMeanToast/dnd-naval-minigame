@@ -30,7 +30,7 @@ export function CameraRig({
 
   const desiredTarget = useRef<THREE.Vector3>(center.clone());
   const desiredCam = useRef<THREE.Vector3>(
-    new THREE.Vector3(center.x - 16, 14.5, center.z + 20)
+    new THREE.Vector3(center.x - 28, 24, center.z + 36)
   );
   const animating = useRef(false);
   const shakeEnergy = useRef(0);
@@ -42,11 +42,11 @@ export function CameraRig({
     const tgt = (focus ?? center).clone();
     desiredTarget.current.copy(tgt);
     if (cameraMode === 'tactical') {
-      desiredCam.current.set(tgt.x, focus ? 24 : 38, tgt.z + 1.4);
+      desiredCam.current.set(tgt.x, focus ? 38 : 76, tgt.z + 2.4);
     } else if (focus) {
-      desiredCam.current.set(tgt.x - 6.8, 7.6, tgt.z + 8.8);
+      desiredCam.current.set(tgt.x - 10.5, 11.2, tgt.z + 13.5);
     } else {
-      desiredCam.current.set(tgt.x - 16, 14.5, tgt.z + 20);
+      desiredCam.current.set(tgt.x - 28, 24, tgt.z + 36);
     }
     animating.current = true;
   }, [center, focus, cameraMode, revision, titleMode]);
@@ -54,7 +54,7 @@ export function CameraRig({
   // Trigger subtle camera shake on critical hits / explosions
   useEffect(() => {
     if (shakeToken > 0 && !reduced) {
-      shakeEnergy.current = 0.45;
+      shakeEnergy.current = 0.5;
     }
   }, [shakeToken, reduced]);
 
@@ -79,14 +79,14 @@ export function CameraRig({
   useFrame((state, delta) => {
     const controls = controlsRef.current;
     if (titleMode) {
-      // Majestic slow sweeping flyover of the live Shattered Teeth battlefield
-      const t = reduced ? 0.4 : state.clock.elapsedTime * 0.085;
-      const rad = 22;
-      const cx = center.x + 2 + Math.cos(t) * rad * 0.9;
-      const cz = center.z + Math.sin(t) * rad * 0.72 + 4;
-      const cy = 11.5 + Math.sin(t * 1.4) * 2.4;
+      // Majestic sweeping flyover of the huge mountainous Shattered Teeth archipelago
+      const t = reduced ? 0.45 : state.clock.elapsedTime * 0.07;
+      const rad = 38;
+      const cx = center.x + 4 + Math.cos(t) * rad * 0.95;
+      const cz = center.z + Math.sin(t) * rad * 0.72 + 8;
+      const cy = 16.5 + Math.sin(t * 1.3) * 3.5;
       camera.position.set(cx, cy, cz);
-      camera.lookAt(center.x + 4, 2.2, center.z);
+      camera.lookAt(center.x + 8, 3.2, center.z);
       return;
     }
 
@@ -96,8 +96,8 @@ export function CameraRig({
       controls.target.lerp(desiredTarget.current, step);
       controls.update();
       if (
-        camera.position.distanceTo(desiredCam.current) < 0.08 &&
-        controls.target.distanceTo(desiredTarget.current) < 0.08
+        camera.position.distanceTo(desiredCam.current) < 0.12 &&
+        controls.target.distanceTo(desiredTarget.current) < 0.12
       ) {
         animating.current = false;
       }
@@ -106,7 +106,7 @@ export function CameraRig({
     // Keyboard pan
     if (controls && !animating.current) {
       const k = keys.current;
-      const panSpeed = delta * 18;
+      const panSpeed = delta * 34;
       let dx = 0;
       let dz = 0;
       if (k['w'] || k['arrowup']) dz -= panSpeed;
@@ -131,8 +131,8 @@ export function CameraRig({
     // Brief cinematic shake decay
     if (shakeEnergy.current > 0.01) {
       const amt = shakeEnergy.current;
-      camera.position.x += (Math.sin(state.clock.elapsedTime * 55) * amt) * 0.35;
-      camera.position.y += (Math.cos(state.clock.elapsedTime * 48) * amt) * 0.25;
+      camera.position.x += Math.sin(state.clock.elapsedTime * 55) * amt * 0.45;
+      camera.position.y += Math.cos(state.clock.elapsedTime * 48) * amt * 0.32;
       shakeEnergy.current = Math.max(0, shakeEnergy.current - delta * 1.6);
     }
   });
@@ -143,10 +143,10 @@ export function CameraRig({
       makeDefault
       enabled={!titleMode}
       target={center}
-      maxPolarAngle={Math.PI / 2.25}
+      maxPolarAngle={Math.PI / 2.22}
       minPolarAngle={0.14}
-      minDistance={6}
-      maxDistance={68}
+      minDistance={8}
+      maxDistance={155}
       enableDamping={!reduced}
       dampingFactor={0.08}
       onStart={() => {

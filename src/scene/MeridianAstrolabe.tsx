@@ -85,7 +85,7 @@ export function MeridianAstrolabe({
   const beamEmissive = corridorOpen ? '#f5b030' : '#8e38ff';
 
   return (
-    <group position={position}>
+    <group position={position} scale={1.55}>
       {/* Submerged volcanic-arcane caldera ring foundation (refs 06 & 16) */}
       <group position={[0, -0.25, 0]}>
         <mesh rotation={[-Math.PI / 2, 0, 0]}>
