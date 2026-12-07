@@ -6,6 +6,11 @@ import { GameState, Hex } from '@/game/types';
 import { key } from '@/game/hex';
 import { SCENE_SCALE, sceneWorld, seeded01 } from './sceneTypes';
 import { getGlowSpriteTexture } from './pbrTextures';
+import {
+  computeOuterArchipelago,
+  ISLAND_VARIANTS,
+  IslandVariantKey,
+} from './archipelagoLayout';
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH ?? '';
 
@@ -13,51 +18,70 @@ function mapAsset(filename: string): string {
   return `${BASE_PATH}/assets/map/${filename}`;
 }
 
-type IslandVariantKey =
-  | 'harbor_fort'
-  | 'volcanic_caldera'
-  | 'viaduct_falls'
-  | 'ruined_atoll'
-  | 'crescent_ridge'
-  | 'seastack_crags';
-
-const ISLAND_VARIANTS: readonly IslandVariantKey[] = [
-  'harbor_fort',
-  'viaduct_falls',
-  'volcanic_caldera',
-  'crescent_ridge',
-  'ruined_atoll',
-  'seastack_crags',
-];
-
-const ISLAND_FILES: Record<IslandVariantKey, { color: string; height: string }> = {
+const ISLAND_FILES: Record<
+  IslandVariantKey,
+  { color: string; height: string; normal: string; emissive: string }
+> = {
   harbor_fort: {
     color: mapAsset('island_harbor_fort.webp'),
     height: mapAsset('island_harbor_fort_height.webp'),
+    normal: mapAsset('island_harbor_fort_normal.webp'),
+    emissive: mapAsset('island_harbor_fort_emissive.webp'),
   },
   volcanic_caldera: {
     color: mapAsset('island_volcanic_caldera.webp'),
     height: mapAsset('island_volcanic_caldera_height.webp'),
+    normal: mapAsset('island_volcanic_caldera_normal.webp'),
+    emissive: mapAsset('island_volcanic_caldera_emissive.webp'),
   },
   viaduct_falls: {
     color: mapAsset('island_viaduct_falls.webp'),
     height: mapAsset('island_viaduct_falls_height.webp'),
+    normal: mapAsset('island_viaduct_falls_normal.webp'),
+    emissive: mapAsset('island_viaduct_falls_emissive.webp'),
   },
   ruined_atoll: {
     color: mapAsset('island_ruined_atoll.webp'),
     height: mapAsset('island_ruined_atoll_height.webp'),
+    normal: mapAsset('island_ruined_atoll_normal.webp'),
+    emissive: mapAsset('island_ruined_atoll_emissive.webp'),
   },
   crescent_ridge: {
     color: mapAsset('island_crescent_ridge.webp'),
     height: mapAsset('island_crescent_ridge_height.webp'),
+    normal: mapAsset('island_crescent_ridge_normal.webp'),
+    emissive: mapAsset('island_crescent_ridge_emissive.webp'),
   },
   seastack_crags: {
     color: mapAsset('island_seastack_crags.webp'),
     height: mapAsset('island_seastack_crags_height.webp'),
+    normal: mapAsset('island_seastack_crags_normal.webp'),
+    emissive: mapAsset('island_seastack_crags_emissive.webp'),
+  },
+  twin_atolls: {
+    color: mapAsset('island_twin_atolls.webp'),
+    height: mapAsset('island_twin_atolls_height.webp'),
+    normal: mapAsset('island_twin_atolls_normal.webp'),
+    emissive: mapAsset('island_twin_atolls_emissive.webp'),
+  },
+  sunken_citadel: {
+    color: mapAsset('island_sunken_citadel.webp'),
+    height: mapAsset('island_sunken_citadel_height.webp'),
+    normal: mapAsset('island_sunken_citadel_normal.webp'),
+    emissive: mapAsset('island_sunken_citadel_emissive.webp'),
+  },
+  jungle_mesa: {
+    color: mapAsset('island_jungle_mesa.webp'),
+    height: mapAsset('island_jungle_mesa_height.webp'),
+    normal: mapAsset('island_jungle_mesa_normal.webp'),
+    emissive: mapAsset('island_jungle_mesa_emissive.webp'),
   },
 };
 
-const REEF_FILE = mapAsset('reef_shoal_rocks.webp');
+const REEF_COLOR = mapAsset('reef_shoal_rocks.webp');
+const REEF_NORMAL = mapAsset('reef_shoal_rocks_normal.webp');
+const LEVIATHAN_COLOR = mapAsset('shoal_leviathan_bones.webp');
+const LEVIATHAN_NORMAL = mapAsset('shoal_leviathan_bones_normal.webp');
 const STORM_FILE = mapAsset('arcane_storm_vortex.webp');
 
 const HEX_NEIGHBOR_DIRS: readonly [number, number][] = [
@@ -68,6 +92,10 @@ const HEX_NEIGHBOR_DIRS: readonly [number, number][] = [
   [-1, 1],
   [0, 1],
 ];
+
+const NORMAL_SCALE_HERO = new THREE.Vector2(1.65, 1.65);
+const NORMAL_SCALE_OUTER = new THREE.Vector2(1.35, 1.35);
+const NORMAL_SCALE_REEF = new THREE.Vector2(1.2, 1.2);
 
 interface HexCluster {
   id: string;
@@ -145,9 +173,9 @@ function groupHexClusters(hexes: Hex[]): HexCluster[] {
 }
 
 /**
- * Hand-painted 2.5D illustrated island massif with gentle tactile bas-relief
- * elevation from its derived heightmap, warm/arcane micro-glow, and crisp
- * grounded contact shadow over the animated ocean shader.
+ * Hand-painted 2.5D illustrated island massif with feature-aware sculpted relief
+ * (recessed turquoise bays & raised cliff ridges), crisp tangent-space normal maps
+ * catching real directional sun/Astrolabe light, and HDR emissive lava/torches/runes.
  */
 function IllustratedIslandPlate({
   x,
@@ -158,6 +186,8 @@ function IllustratedIslandPlate({
   variant,
   colorTex,
   heightTex,
+  normalTex,
+  emissiveTex,
   flipX,
   tiltZ,
   reduced,
@@ -171,6 +201,8 @@ function IllustratedIslandPlate({
   variant: IslandVariantKey;
   colorTex: THREE.Texture;
   heightTex: THREE.Texture;
+  normalTex: THREE.Texture;
+  emissiveTex: THREE.Texture;
   flipX: boolean;
   tiltZ: number;
   reduced: boolean;
@@ -182,13 +214,13 @@ function IllustratedIslandPlate({
 
   const emberPositions = useMemo(() => {
     if (variant !== 'volcanic_caldera' || isOuterRim) return null;
-    const count = 24;
+    const count = 26;
     const arr = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
       const a = seeded01(i * 19 + 3) * Math.PI * 2;
       const r = seeded01(i * 23 + 7) * sizeX * 0.14;
       arr[i * 3] = Math.cos(a) * r;
-      arr[i * 3 + 1] = reliefHeight * 0.7 + seeded01(i * 31 + 11) * 2.6;
+      arr[i * 3 + 1] = reliefHeight * 0.72 + seeded01(i * 31 + 11) * 2.8;
       arr[i * 3 + 2] = Math.sin(a) * r;
     }
     return arr;
@@ -198,7 +230,7 @@ function IllustratedIslandPlate({
     if (reduced) return;
     const t = state.clock.elapsedTime;
     if (glowRef.current) {
-      const pulse = 0.85 + Math.sin(t * 2.4 + x * 0.2) * 0.18;
+      const pulse = 0.86 + Math.sin(t * 2.3 + x * 0.2) * 0.16;
       glowRef.current.scale.setScalar(pulse);
     }
     if (embersRef.current) {
@@ -206,9 +238,9 @@ function IllustratedIslandPlate({
       const arr = attr.array as Float32Array;
       const count = arr.length / 3;
       for (let i = 0; i < count; i++) {
-        arr[i * 3 + 1] += delta * (0.45 + (i % 4) * 0.12);
+        arr[i * 3 + 1] += delta * (0.48 + (i % 4) * 0.12);
         arr[i * 3] += Math.sin(t * 1.4 + i) * delta * 0.14;
-        if (arr[i * 3 + 1] > reliefHeight + 3.2) {
+        if (arr[i * 3 + 1] > reliefHeight + 3.4) {
           arr[i * 3 + 1] = reliefHeight * 0.65;
         }
       }
@@ -216,56 +248,60 @@ function IllustratedIslandPlate({
     }
   });
 
-  // Subtle dark contact halo beneath the island silhouette so it sits firmly in the sea
   return (
     <group position={[x, 0, z]}>
-      {/* Soft deep-water coastal shadow grounding the island into the ocean */}
+      {/* Soft deep-water coastal drop shadow grounding the island into the sea */}
       <mesh
-        position={[0.35, 0.04, 0.45]}
+        position={[0.55, 0.03, 0.55]}
         rotation={[-Math.PI / 2, 0, tiltZ]}
         scale={[flipX ? -1 : 1, 1, 1]}
       >
-        <planeGeometry args={[sizeX * 1.03, sizeZ * 1.03]} />
+        <planeGeometry args={[sizeX * 1.05, sizeZ * 1.05]} />
         <meshBasicMaterial
           alphaMap={heightTex}
-          color="#020a10"
+          color="#02090f"
           transparent
-          opacity={isOuterRim ? 0.35 : 0.56}
+          opacity={isOuterRim ? 0.36 : 0.62}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Main 2.5D hand-painted illustrated island with smooth tactile relief locked flush into sea */}
+      {/* Main 2.5D sculpted PBR illustrated island: recessed lagoons + raised cliff ridges + normal-mapped lighting */}
       <mesh
-        position={[0, 0.05, 0]}
+        position={[0, 0.04, 0]}
         rotation={[-Math.PI / 2, 0, tiltZ]}
         scale={[flipX ? -1 : 1, 1, 1]}
         receiveShadow
       >
-        <planeGeometry args={[sizeX, sizeZ, isOuterRim ? 12 : 24, isOuterRim ? 12 : 24]} />
+        <planeGeometry args={[sizeX, sizeZ, isOuterRim ? 18 : 36, isOuterRim ? 18 : 36]} />
         <meshStandardMaterial
           map={colorTex}
+          normalMap={normalTex}
+          normalScale={isOuterRim ? NORMAL_SCALE_OUTER : NORMAL_SCALE_HERO}
           displacementMap={heightTex}
           displacementScale={reliefHeight}
-          displacementBias={-0.08}
+          displacementBias={-0.06}
+          emissive="#ffffff"
+          emissiveMap={emissiveTex}
+          emissiveIntensity={isOuterRim ? 1.15 : 1.75}
           transparent
           alphaTest={0.04}
-          roughness={0.86}
-          metalness={0.04}
+          roughness={0.82}
+          metalness={0.06}
           side={THREE.DoubleSide}
-          color={isOuterRim ? '#8fa5b8' : '#ffffff'}
+          color={isOuterRim ? '#9ab0c4' : '#ffffff'}
         />
       </mesh>
 
-      {/* Subtle warm molten glow & drifting embers over volcanic caldera islands */}
+      {/* Soft molten glow & rising ember motes over volcanic caldera */}
       {variant === 'volcanic_caldera' && !isOuterRim && (
         <>
           <mesh
             ref={glowRef}
-            position={[0, reliefHeight * 0.92 + 0.18, -sizeZ * 0.02]}
+            position={[0, reliefHeight * 0.72 + 0.25, -sizeZ * 0.02]}
             rotation={[-Math.PI / 2, 0, 0]}
           >
-            <planeGeometry args={[sizeX * 0.34, sizeZ * 0.34]} />
+            <planeGeometry args={[sizeX * 0.36, sizeZ * 0.36]} />
             <meshBasicMaterial
               map={glowSprite}
               color="#ff7a24"
@@ -294,23 +330,23 @@ function IllustratedIslandPlate({
         </>
       )}
 
-      {/* Subtle violet arcane aura over Aeorian runic obelisk islands */}
-      {variant === 'ruined_atoll' && !isOuterRim && (
+      {/* Pulsing amethyst arcane aura over Sunken Citadel & Runic Obelisk islands */}
+      {(variant === 'sunken_citadel' || variant === 'ruined_atoll') && !isOuterRim && (
         <mesh
           ref={glowRef}
           position={[
-            (flipX ? -1 : 1) * sizeX * 0.16,
-            reliefHeight * 0.85 + 0.35,
-            -sizeZ * 0.24,
+            variant === 'sunken_citadel' ? 0 : (flipX ? -1 : 1) * sizeX * 0.16,
+            variant === 'sunken_citadel' ? 0.38 : reliefHeight * 0.75 + 0.35,
+            variant === 'sunken_citadel' ? 0 : -sizeZ * 0.24,
           ]}
           rotation={[-Math.PI / 2, 0, 0]}
         >
-          <planeGeometry args={[sizeX * 0.26, sizeZ * 0.26]} />
+          <planeGeometry args={[sizeX * 0.34, sizeZ * 0.34]} />
           <meshBasicMaterial
             map={glowSprite}
             color="#b778ff"
             transparent
-            opacity={0.36}
+            opacity={variant === 'sunken_citadel' ? 0.14 : 0.28}
             depthWrite={false}
             blending={THREE.AdditiveBlending}
           />
@@ -321,14 +357,15 @@ function IllustratedIslandPlate({
 }
 
 /**
- * Illustrated luminous turquoise reef shoal cluster nestled flush into the ocean.
+ * Normal-mapped turquoise shipwreck reef & leviathan skeleton shoal nestled into the ocean.
  */
 function IllustratedReefShoal({
   x,
   z,
   sizeX,
   sizeZ,
-  reefTex,
+  colorTex,
+  normalTex,
   flipX,
   tiltZ,
 }: {
@@ -336,7 +373,8 @@ function IllustratedReefShoal({
   z: number;
   sizeX: number;
   sizeZ: number;
-  reefTex: THREE.Texture;
+  colorTex: THREE.Texture;
+  normalTex: THREE.Texture;
   flipX: boolean;
   tiltZ: number;
 }) {
@@ -349,10 +387,12 @@ function IllustratedReefShoal({
     >
       <planeGeometry args={[sizeX, sizeZ, 12, 12]} />
       <meshStandardMaterial
-        map={reefTex}
+        map={colorTex}
+        normalMap={normalTex}
+        normalScale={NORMAL_SCALE_REEF}
         transparent
-        opacity={0.94}
-        roughness={0.45}
+        opacity={0.96}
+        roughness={0.42}
         metalness={0.08}
         depthWrite={false}
         side={THREE.DoubleSide}
@@ -397,8 +437,7 @@ function IllustratedArcaneStorm({
 
   return (
     <group position={[x, 0, z]}>
-      {/* Main swirling storm cloud canopy */}
-      <mesh ref={lowerRef} position={[0, 1.35, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh ref={lowerRef} position={[0, 1.45, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[size, size]} />
         <meshBasicMaterial
           map={stormTex}
@@ -407,8 +446,7 @@ function IllustratedArcaneStorm({
           depthWrite={false}
         />
       </mesh>
-      {/* Upper additive lightning / rune veil for true 2.5D parallax */}
-      <mesh ref={upperRef} position={[0, 2.05, 0]} rotation={[-Math.PI / 2, 0, 1.1]}>
+      <mesh ref={upperRef} position={[0, 2.25, 0]} rotation={[-Math.PI / 2, 0, 1.1]}>
         <planeGeometry args={[size * 0.82, size * 0.82]} />
         <meshBasicMaterial
           map={stormTex}
@@ -528,13 +566,15 @@ function NarrowChannelPillars({
   hexes,
   cragTex,
   cragHeightTex,
+  cragNormalTex,
 }: {
   hexes: Hex[];
   cragTex: THREE.Texture;
   cragHeightTex: THREE.Texture;
+  cragNormalTex: THREE.Texture;
 }) {
   if (hexes.length === 0) return null;
-  const cragSize = 1.65 * SCENE_SCALE;
+  const cragSize = 1.72 * SCENE_SCALE;
 
   return (
     <group>
@@ -545,19 +585,22 @@ function NarrowChannelPillars({
             {([-1, 1] as const).map((side) => (
               <mesh
                 key={side}
-                position={[side * 0.72 * SCENE_SCALE, 0.08, side * 0.36 * SCENE_SCALE]}
+                position={[side * 0.72 * SCENE_SCALE, 0.05, side * 0.36 * SCENE_SCALE]}
                 rotation={[-Math.PI / 2, 0, side * 0.12]}
                 scale={[side, 1, 1]}
               >
-                <planeGeometry args={[cragSize, cragSize, 16, 16]} />
+                <planeGeometry args={[cragSize, cragSize, 20, 20]} />
                 <meshStandardMaterial
                   map={cragTex}
+                  normalMap={cragNormalTex}
+                  normalScale={NORMAL_SCALE_HERO}
                   displacementMap={cragHeightTex}
-                  displacementScale={0.95}
+                  displacementScale={1.45}
+                  displacementBias={-0.05}
                   transparent
                   alphaTest={0.05}
-                  roughness={0.86}
-                  metalness={0.04}
+                  roughness={0.84}
+                  metalness={0.05}
                   side={THREE.DoubleSide}
                 />
               </mesh>
@@ -633,9 +676,10 @@ function AstrolabePerimeterBeacons({
 
 /**
  * Illustrated 2.5D Shattered Teeth Battlemap Terrain System:
- * Replaces procedural cones & ribbon waterfalls with cohesive hand-painted
- * dark-fantasy volcanic islands, turquoise shipwreck reefs, and floating
- * arcane storm vortices rendered with subtle tactile 2.5D bas-relief.
+ * 9 bespoke hand-painted volcanic islands with multi-map PBR depth (feature-aware
+ * sculpted relief heightmaps, tangent-space normal maps, HDR emissive lava/runes),
+ * shipwreck & leviathan-bone reefs, swirling arcane storms, and an expansive
+ * 18-landmark surrounding outer archipelago.
  */
 export function IllustratedTerrain({
   s,
@@ -650,7 +694,12 @@ export function IllustratedTerrain({
     () => [
       ...ISLAND_VARIANTS.map((v) => ISLAND_FILES[v].color),
       ...ISLAND_VARIANTS.map((v) => ISLAND_FILES[v].height),
-      REEF_FILE,
+      ...ISLAND_VARIANTS.map((v) => ISLAND_FILES[v].normal),
+      ...ISLAND_VARIANTS.map((v) => ISLAND_FILES[v].emissive),
+      REEF_COLOR,
+      REEF_NORMAL,
+      LEVIATHAN_COLOR,
+      LEVIATHAN_NORMAL,
       STORM_FILE,
     ],
     []
@@ -661,6 +710,8 @@ export function IllustratedTerrain({
   const textures = useMemo(() => {
     const colorMap = {} as Record<IslandVariantKey, THREE.Texture>;
     const heightMap = {} as Record<IslandVariantKey, THREE.Texture>;
+    const normalMap = {} as Record<IslandVariantKey, THREE.Texture>;
+    const emissiveMap = {} as Record<IslandVariantKey, THREE.Texture>;
     const n = ISLAND_VARIANTS.length;
 
     ISLAND_VARIANTS.forEach((v, i) => {
@@ -674,19 +725,54 @@ export function IllustratedTerrain({
       h.colorSpace = THREE.NoColorSpace;
       h.needsUpdate = true;
       heightMap[v] = h;
+
+      const nm = loaded[n * 2 + i];
+      nm.colorSpace = THREE.NoColorSpace;
+      nm.anisotropy = 4;
+      nm.needsUpdate = true;
+      normalMap[v] = nm;
+
+      const em = loaded[n * 3 + i];
+      em.colorSpace = THREE.SRGBColorSpace;
+      em.needsUpdate = true;
+      emissiveMap[v] = em;
     });
 
-    const reefTex = loaded[n * 2];
-    reefTex.colorSpace = THREE.SRGBColorSpace;
-    reefTex.anisotropy = 8;
-    reefTex.needsUpdate = true;
+    const base = n * 4;
+    const reefColor = loaded[base];
+    reefColor.colorSpace = THREE.SRGBColorSpace;
+    reefColor.anisotropy = 8;
+    reefColor.needsUpdate = true;
 
-    const stormTex = loaded[n * 2 + 1];
+    const reefNormal = loaded[base + 1];
+    reefNormal.colorSpace = THREE.NoColorSpace;
+    reefNormal.needsUpdate = true;
+
+    const leviathanColor = loaded[base + 2];
+    leviathanColor.colorSpace = THREE.SRGBColorSpace;
+    leviathanColor.anisotropy = 8;
+    leviathanColor.needsUpdate = true;
+
+    const leviathanNormal = loaded[base + 3];
+    leviathanNormal.colorSpace = THREE.NoColorSpace;
+    leviathanNormal.needsUpdate = true;
+
+    const stormTex = loaded[base + 4];
     stormTex.colorSpace = THREE.SRGBColorSpace;
     stormTex.anisotropy = 4;
     stormTex.needsUpdate = true;
 
-    return { colorMap, heightMap, reefTex, stormTex };
+    return {
+      colorMap,
+      heightMap,
+      normalMap,
+      emissiveMap,
+      reefColor,
+      reefNormal,
+      leviathanColor,
+      leviathanNormal,
+      stormTex,
+    };
   }, [loaded]);
 
   const {
@@ -697,7 +783,7 @@ export function IllustratedTerrain({
     narrowHexes,
     perimeterHexes,
     batteryHexes,
-    outerRimIslands,
+    outerLandmarks,
   } = useMemo(() => {
     const islandHexes: Hex[] = [];
     const reefHexes: Hex[] = [];
@@ -707,18 +793,7 @@ export function IllustratedTerrain({
     const perims: Hex[] = [];
     const batteries: Hex[] = [];
 
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-
     for (const t of s.terrain) {
-      const p = sceneWorld(t.hex);
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-      minZ = Math.min(minZ, p.z);
-      maxZ = Math.max(maxZ, p.z);
-
       switch (t.terrain) {
         case 'volcanic_island':
           islandHexes.push(t.hex);
@@ -748,37 +823,7 @@ export function IllustratedTerrain({
 
     const islands = groupHexClusters(islandHexes);
     const reefs = groupHexClusters(reefHexes);
-
-    // Frame the playable archipelago with scenic distant illustrated volcanic islets
-    const midX = (minX + maxX) * 0.5;
-    const midZ = (minZ + maxZ) * 0.5;
-    const halfW = (maxX - minX) * 0.5;
-    const halfD = (maxZ - minZ) * 0.5;
-
-    const rimConfigs: {
-      dx: number;
-      dz: number;
-      size: number;
-      variant: IslandVariantKey;
-      flipX: boolean;
-    }[] = [
-      { dx: -halfW - 14, dz: -halfD - 10, size: 17, variant: 'crescent_ridge', flipX: false },
-      { dx: -halfW * 0.25, dz: -halfD - 13, size: 19, variant: 'viaduct_falls', flipX: true },
-      { dx: halfW * 0.45, dz: -halfD - 12, size: 18, variant: 'volcanic_caldera', flipX: false },
-      { dx: -halfW - 15, dz: halfD + 9, size: 16, variant: 'ruined_atoll', flipX: true },
-      { dx: halfW * 0.1, dz: halfD + 13, size: 18, variant: 'harbor_fort', flipX: true },
-      { dx: halfW * 0.8, dz: halfD + 11, size: 15, variant: 'seastack_crags', flipX: false },
-    ];
-
-    const outer = rimConfigs.map((cfg, idx) => ({
-      id: `rim-${idx}`,
-      x: midX + cfg.dx,
-      z: midZ + cfg.dz,
-      size: cfg.size,
-      variant: cfg.variant,
-      flipX: cfg.flipX,
-      tiltZ: (seeded01(idx * 37 + 5) - 0.5) * 0.16,
-    }));
+    const { landmarks } = computeOuterArchipelago(s.terrain);
 
     return {
       islandClusters: islands,
@@ -788,25 +833,24 @@ export function IllustratedTerrain({
       narrowHexes: narrows,
       perimeterHexes: perims,
       batteryHexes: batteries,
-      outerRimIslands: outer,
+      outerLandmarks: landmarks,
     };
   }, [s.terrain]);
 
   return (
     <group>
-      {/* Playable Volcanic Island Massifs — each cluster gets a distinct hand-painted illustration */}
+      {/* Playable Volcanic Island Massifs — each cluster gets a unique hero 2.5D PBR illustration */}
       {islandClusters.map((cluster, idx) => {
-        // Assign distinct curated variants across the archipelago so neighboring islands look unique
         const variant: IslandVariantKey =
           cluster.hexes.length === 1
             ? idx % 2 === 0
               ? 'harbor_fort'
-              : 'viaduct_falls'
+              : 'jungle_mesa'
             : ISLAND_VARIANTS[idx % ISLAND_VARIANTS.length];
 
-        // Scale cleanly to hug the exact impassable hex footprint without crowding shipping lanes
-        const footprint = cluster.span * (cluster.hexes.length === 1 ? 1.34 : 1.18);
-        const relief = cluster.hexes.length === 1 ? 0.65 : 0.95;
+        const footprint = cluster.span * (cluster.hexes.length === 1 ? 1.38 : 1.22);
+        // Sculpted 2.5D relief height (recessed bays stay at sea level, ridges pop with crisp normal lighting)
+        const relief = cluster.hexes.length === 1 ? 1.05 : 1.55;
         const flipX = seeded01(cluster.seed + 11) > 0.5;
         const tiltZ = (seeded01(cluster.seed + 29) - 0.5) * 0.14;
 
@@ -821,6 +865,8 @@ export function IllustratedTerrain({
             variant={variant}
             colorTex={textures.colorMap[variant]}
             heightTex={textures.heightMap[variant]}
+            normalTex={textures.normalMap[variant]}
+            emissiveTex={textures.emissiveMap[variant]}
             flipX={flipX}
             tiltZ={tiltZ}
             reduced={reduced}
@@ -831,7 +877,7 @@ export function IllustratedTerrain({
       {/* Compact rocky sea-stack pedestal grounding every Coastal Battery fortification */}
       {batteryHexes.map((h) => {
         const p = sceneWorld(h);
-        const sz = 2.35 * SCENE_SCALE;
+        const sz = 2.45 * SCENE_SCALE;
         return (
           <IllustratedIslandPlate
             key={`bat-base-${key(h)}`}
@@ -839,10 +885,12 @@ export function IllustratedTerrain({
             z={p.z}
             sizeX={sz}
             sizeZ={sz}
-            reliefHeight={0.65}
+            reliefHeight={1.05}
             variant="seastack_crags"
             colorTex={textures.colorMap.seastack_crags}
             heightTex={textures.heightMap.seastack_crags}
+            normalTex={textures.normalMap.seastack_crags}
+            emissiveTex={textures.emissiveMap.seastack_crags}
             flipX={h.r % 2 === 0}
             tiltZ={0}
             reduced={reduced}
@@ -850,29 +898,50 @@ export function IllustratedTerrain({
         );
       })}
 
-      {/* Scenic Outer-Rim Illustrated Archipelago Framing */}
-      {outerRimIslands.map((rim) => (
-        <IllustratedIslandPlate
-          key={rim.id}
-          x={rim.x}
-          z={rim.z}
-          sizeX={rim.size}
-          sizeZ={rim.size}
-          reliefHeight={1.65}
-          variant={rim.variant}
-          colorTex={textures.colorMap[rim.variant]}
-          heightTex={textures.heightMap[rim.variant]}
-          flipX={rim.flipX}
-          tiltZ={rim.tiltZ}
-          reduced={reduced}
-          isOuterRim
-        />
-      ))}
+      {/* Expansive Outer-Archipelago Framing Ring (18 scenic islands, reefs & leviathan shoals) */}
+      {outerLandmarks.map((lm) => {
+        if (lm.kind === 'island' && lm.variant) {
+          return (
+            <IllustratedIslandPlate
+              key={lm.id}
+              x={lm.x}
+              z={lm.z}
+              sizeX={lm.size}
+              sizeZ={lm.size}
+              reliefHeight={lm.reliefHeight}
+              variant={lm.variant}
+              colorTex={textures.colorMap[lm.variant]}
+              heightTex={textures.heightMap[lm.variant]}
+              normalTex={textures.normalMap[lm.variant]}
+              emissiveTex={textures.emissiveMap[lm.variant]}
+              flipX={lm.flipX}
+              tiltZ={lm.tiltZ}
+              reduced={reduced}
+              isOuterRim
+            />
+          );
+        }
+        const isLeviathan = lm.kind === 'leviathan';
+        return (
+          <IllustratedReefShoal
+            key={lm.id}
+            x={lm.x}
+            z={lm.z}
+            sizeX={lm.size}
+            sizeZ={lm.size}
+            colorTex={isLeviathan ? textures.leviathanColor : textures.reefColor}
+            normalTex={isLeviathan ? textures.leviathanNormal : textures.reefNormal}
+            flipX={lm.flipX}
+            tiltZ={lm.tiltZ}
+          />
+        );
+      })}
 
-      {/* Illustrated Turquoise Shipwreck Reef Shoals */}
+      {/* Playable Turquoise Shipwreck & Leviathan-Bone Reef Shoals */}
       {reefClusters.map((rc, idx) => {
-        const sx = Math.max(rc.width * 1.28, 3.2 * SCENE_SCALE);
-        const sz = Math.max(rc.depth * 1.28, 3.2 * SCENE_SCALE);
+        const sx = Math.max(rc.width * 1.28, 3.3 * SCENE_SCALE);
+        const sz = Math.max(rc.depth * 1.28, 3.3 * SCENE_SCALE);
+        const useLeviathan = idx % 2 === 1;
         return (
           <IllustratedReefShoal
             key={`reef-${rc.id}`}
@@ -880,7 +949,8 @@ export function IllustratedTerrain({
             z={rc.cz}
             sizeX={sx}
             sizeZ={sz}
-            reefTex={textures.reefTex}
+            colorTex={useLeviathan ? textures.leviathanColor : textures.reefColor}
+            normalTex={useLeviathan ? textures.leviathanNormal : textures.reefNormal}
             flipX={idx % 2 === 1}
             tiltZ={(seeded01(rc.seed + 7) - 0.5) * 0.25}
           />
@@ -895,21 +965,22 @@ export function IllustratedTerrain({
             key={`storm-${key(h)}`}
             x={p.x}
             z={p.z}
-            size={3.45 * SCENE_SCALE}
+            size={3.5 * SCENE_SCALE}
             stormTex={textures.stormTex}
             reduced={reduced}
           />
         );
       })}
 
-      {/* Clean White-Water Current Ribbons on Rough Sea */}
+      {/* Feathered Seafoam Current Ribbons on Rough Sea */}
       <RoughSeaCurrents hexes={roughHexes} reduced={reduced} />
 
-      {/* Flanking Basalt Sea-Stack Guardians on Narrow Channels */}
+      {/* Flanking Normal-Mapped Basalt Sea-Stack Guardians on Narrow Channels */}
       <NarrowChannelPillars
         hexes={narrowHexes}
         cragTex={textures.colorMap.seastack_crags}
         cragHeightTex={textures.heightMap.seastack_crags}
+        cragNormalTex={textures.normalMap.seastack_crags}
       />
 
       {/* Astrolabe Perimeter Tactical Objective Beacons */}

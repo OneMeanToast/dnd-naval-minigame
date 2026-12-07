@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { GameState } from '@/game/types';
 import { SCENE_SCALE, sceneWorld } from './sceneTypes';
 import { getSeafoamTexture, getWaterNormalMap } from './pbrTextures';
+import { computeOuterArchipelago } from './archipelagoLayout';
 
 const VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -227,20 +228,13 @@ function bakeShoalMap(
   shoalBounds: THREE.Vector4;
   mapBounds: { minX: number; maxX: number; minZ: number; maxZ: number };
 } {
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minZ = Infinity;
-  let maxZ = -Infinity;
+  const { landmarks: outerLandmarks, mapBounds } = computeOuterArchipelago(tiles);
+  const { minX, maxX, minZ, maxZ } = mapBounds;
 
   const features: { x: number; z: number; rad: number }[] = [];
 
   for (const tile of tiles) {
     const p = sceneWorld(tile.hex);
-    minX = Math.min(minX, p.x - 1.1 * SCENE_SCALE);
-    maxX = Math.max(maxX, p.x + 1.1 * SCENE_SCALE);
-    minZ = Math.min(minZ, p.z - 1.1 * SCENE_SCALE);
-    maxZ = Math.max(maxZ, p.z + 1.1 * SCENE_SCALE);
-
     if (
       tile.terrain === 'volcanic_island' ||
       tile.terrain === 'reef' ||
@@ -257,11 +251,23 @@ function bakeShoalMap(
     }
   }
 
-  const margin = 16;
-  const sMinX = minX - margin;
-  const sMinZ = minZ - margin;
-  const spanX = Math.max(10, maxX - minX + margin * 2);
-  const spanZ = Math.max(10, maxZ - minZ + margin * 2);
+  // Include all expansive outer archipelago landmarks so distant horizons also get turquoise lagoons & surf
+  for (const lm of outerLandmarks) {
+    features.push({ x: lm.x, z: lm.z, rad: lm.shoalRadius });
+  }
+
+  let sMinX = minX - 24;
+  let sMaxX = maxX + 24;
+  let sMinZ = minZ - 24;
+  let sMaxZ = maxZ + 24;
+  for (const f of features) {
+    sMinX = Math.min(sMinX, f.x - f.rad * 2.5);
+    sMaxX = Math.max(sMaxX, f.x + f.rad * 2.5);
+    sMinZ = Math.min(sMinZ, f.z - f.rad * 2.5);
+    sMaxZ = Math.max(sMaxZ, f.z + f.rad * 2.5);
+  }
+  const spanX = Math.max(20, sMaxX - sMinX);
+  const spanZ = Math.max(20, sMaxZ - sMinZ);
 
   const size = 512;
   const canvas = document.createElement('canvas');

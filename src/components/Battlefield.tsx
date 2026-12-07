@@ -152,12 +152,12 @@ export default function Battlefield(props: BattlefieldSceneProps) {
           <fog attach="fog" args={['#07141f', 135, 340]} />
         )}
 
-        {/* Crisp High-Contrast 2.5D Tabletop Lighting: Warm Western Key + Eastern Amethyst Rim */}
-        <hemisphereLight args={['#b2cce0', '#0a1c28', 1.1]} />
+        {/* Dramatic Shattered Teeth Side-Lighting to sculpt 2.5D normal maps & relief depth */}
+        <hemisphereLight args={['#8fb2d4', '#081722', 0.78]} />
         <directionalLight
-          position={[center.x - 42, 56, center.z - 26]}
-          intensity={2.25}
-          color="#ffe0ba"
+          position={[center.x - 58, 36, center.z - 22]}
+          intensity={2.75}
+          color="#ffd8a8"
           castShadow
           shadow-mapSize-width={1024}
           shadow-mapSize-height={1024}
@@ -170,9 +170,9 @@ export default function Battlefield(props: BattlefieldSceneProps) {
           shadow-bias={-0.0005}
         />
         <directionalLight
-          position={[center.x + 56, 34, center.z + 18]}
-          intensity={0.95}
-          color="#b694ff"
+          position={[center.x + 62, 26, center.z + 24]}
+          intensity={1.35}
+          color="#b286ff"
         />
 
         <SkyAndAtmosphere center={center} round={s.round} reduced={reduced} />
