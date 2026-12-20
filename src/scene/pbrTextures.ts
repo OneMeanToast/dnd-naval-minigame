@@ -23,6 +23,9 @@ const cache: {
   jungleGround?: PBRTextureSet;
   krynSail?: PBRTextureSet;
   transportSail?: PBRTextureSet;
+  concordanceHull?: PBRTextureSet;
+  concordanceSail?: PBRTextureSet;
+  concordanceCommandSail?: PBRTextureSet;
 } = {};
 
 function makeCanvas(w: number, h: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -842,4 +845,290 @@ export function getJungleGroundPBR(): PBRTextureSet {
   cache.jungleGround = { map, normalMap, roughnessMap };
   return cache.jungleGround;
 }
+
+/**
+ * 512x512 Concordance Solar Galleon Hull PBR Set:
+ * sleek warm honey-gold & polished ivory strakes with gilded scrollwork filigree.
+ */
+export function getConcordanceHullPBR(): PBRTextureSet {
+  if (cache.concordanceHull) return cache.concordanceHull;
+  const size = 512;
+  const [albedoC, ctx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  // Warm honey-gold -> cream-ivory hull vertical gradient
+  const grad = ctx.createLinearGradient(0, 0, 0, size);
+  grad.addColorStop(0, '#f3e5c2');
+  grad.addColorStop(0.32, '#e8cf97');
+  grad.addColorStop(0.68, '#d4a656');
+  grad.addColorStop(1, '#a9772c');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Fine horizontal honeywood planking seams & subtle wood grain
+  for (let y = 0; y < size; y++) {
+    const plankEdge = y % 42 === 0 || y % 42 === 1;
+    const grain = Math.sin(y * 0.65) * 0.04;
+    for (let x = 0; x < size; x++) {
+      const n = periodicNoise((x / size) * 14, (y / size) * 4, 14, 701);
+      heights[y * size + x] = plankEdge ? 0.12 : 0.62 + n * 0.22 + grain;
+    }
+    if (plankEdge) {
+      ctx.fillStyle = 'rgba(116, 76, 24, 0.42)';
+      ctx.fillRect(0, y, size, 2);
+    }
+  }
+
+  // Ornate gilded scrollwork frieze along the upper-mid gunwale strake
+  const drawScrollBand = (yCenter: number, amp: number) => {
+    ctx.save();
+    ctx.strokeStyle = '#ffe596';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(0, yCenter - amp - 6);
+    ctx.lineTo(size, yCenter - amp - 6);
+    ctx.moveTo(0, yCenter + amp + 6);
+    ctx.lineTo(size, yCenter + amp + 6);
+    ctx.stroke();
+
+    // Flowing gilded S-scroll volutes & solar rosettes
+    ctx.strokeStyle = '#f8d068';
+    ctx.lineWidth = 3.2;
+    for (let cx = 32; cx < size; cx += 64) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, yCenter + amp * 0.65);
+      ctx.bezierCurveTo(
+        cx - 16,
+        yCenter - amp * 1.1,
+        cx + 16,
+        yCenter + amp * 1.1,
+        cx + 28,
+        yCenter - amp * 0.65
+      );
+      ctx.stroke();
+
+      // Curl volute tips
+      ctx.beginPath();
+      ctx.arc(cx - 22, yCenter + amp * 0.35, 6, 0, Math.PI * 1.65);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx + 22, yCenter - amp * 0.35, 6, Math.PI, Math.PI * 2.65);
+      ctx.stroke();
+
+      // Central small gold sun rosette
+      ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath();
+      ctx.arc(cx, yCenter, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Emboss scrollwork slightly in heightmap
+    for (let y = Math.max(0, Math.floor(yCenter - amp - 8)); y < Math.min(size, Math.ceil(yCenter + amp + 8)); y++) {
+      for (let x = 0; x < size; x++) {
+        heights[y * size + x] = Math.min(1, heights[y * size + x] + 0.16);
+      }
+    }
+  };
+
+  drawScrollBand(126, 18);
+  drawScrollBand(332, 14);
+
+  // Satin varnished wood roughness (glossy gilded trim, warm satin hull)
+  rCtx.fillStyle = 'rgb(112,112,112)';
+  rCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(52,52,52)';
+  rCtx.fillRect(0, 102, size, 48);
+  rCtx.fillRect(0, 312, size, 40);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  roughnessMap.wrapS = THREE.RepeatWrapping;
+  roughnessMap.wrapT = THREE.RepeatWrapping;
+
+  const normalMap = heightToNormalTexture(heights, size, 2.6);
+  cache.concordanceHull = { map, normalMap, roughnessMap };
+  return cache.concordanceHull;
+}
+
+/**
+ * 512x512 Concordance Wing-Like Ribbed Sail PBR Set:
+ * warm cream-ivory canvas with radiating gilded batten ribs and a bold wavy amber-gold sunburst emblem.
+ */
+export function getConcordanceSunSailPBR(isCommand = false): PBRTextureSet {
+  if (isCommand && cache.concordanceCommandSail) return cache.concordanceCommandSail;
+  if (!isCommand && cache.concordanceSail) return cache.concordanceSail;
+
+  const size = 512;
+  const [albedoC, ctx] = makeCanvas(size, size);
+  const [emissiveC, eCtx] = makeCanvas(size, size);
+  const [roughC, rCtx] = makeCanvas(size, size);
+  const heights = new Float32Array(size * size);
+
+  // Warm ivory-parchment woven silk-canvas base
+  const baseGrad = ctx.createLinearGradient(0, 0, size, size);
+  baseGrad.addColorStop(0, '#fbf3df');
+  baseGrad.addColorStop(0.52, '#f2e0ba');
+  baseGrad.addColorStop(1, '#e1c182');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, size, size);
+
+  // Woven cloth texture + radiating batten height ribs
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const weave =
+        Math.sin(x * 0.55) * 0.04 +
+        Math.sin(y * 0.55) * 0.04 +
+        periodicNoise((x / size) * 20, (y / size) * 20, 20, 811) * 0.08;
+      heights[y * size + x] = 0.45 + weave;
+    }
+  }
+
+  // Radiating wing-like sail battens fanning from inner mast corner (left) across the wing
+  ctx.save();
+  for (let i = 1; i <= 5; i++) {
+    const t = i / 6;
+    const y0 = size * (0.28 + t * 0.44);
+    const y1 = size * (0.06 + t * 0.88);
+    ctx.strokeStyle = 'rgba(160, 108, 34, 0.52)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(0, y0);
+    ctx.quadraticCurveTo(size * 0.48, (y0 + y1) * 0.5 - 12, size, y1);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(246, 212, 128, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, y0 - 2);
+    ctx.quadraticCurveTo(size * 0.48, (y0 + y1) * 0.5 - 14, size, y1 - 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Gilded border trim framing the wing sail
+  ctx.strokeStyle = '#c88b26';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, size - 20, size - 20);
+  ctx.strokeStyle = '#fae096';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(20, 20, size - 40, size - 40);
+
+  // Emissive mask (dark everywhere except a soft warm gleam on the sunburst emblem)
+  eCtx.fillStyle = '#000000';
+  eCtx.fillRect(0, 0, size, size);
+
+  // Bold Wavy Amber-Gold Sunburst Emblem centered prominently on the wing sail
+  const drawSunburst = (
+    target: CanvasRenderingContext2D,
+    coreColor: string,
+    midColor: string,
+    rayColor: string,
+    outlineColor: string
+  ) => {
+    target.save();
+    target.translate(size * 0.48, size * 0.5);
+
+    const numRays = 16;
+    const innerR = 62;
+    const outerLong = isCommand ? 186 : 168;
+    const outerShort = isCommand ? 142 : 128;
+
+    // Alternating sinuous flame-wavy golden rays & sharp tapered sun spikes
+    for (let i = 0; i < numRays; i++) {
+      const angle = (i / numRays) * Math.PI * 2;
+      const isWavy = i % 2 === 0;
+      const rEnd = isWavy ? outerLong : outerShort;
+      const halfSpan = isWavy ? 0.145 : 0.1;
+
+      target.save();
+      target.rotate(angle);
+      target.beginPath();
+      target.moveTo(innerR * 0.85, -Math.sin(halfSpan) * innerR);
+      if (isWavy) {
+        // Sinuous S-wave solar flame ray
+        target.bezierCurveTo(
+          innerR + (rEnd - innerR) * 0.36,
+          -22,
+          innerR + (rEnd - innerR) * 0.66,
+          18,
+          rEnd,
+          0
+        );
+        target.bezierCurveTo(
+          innerR + (rEnd - innerR) * 0.66,
+          -6,
+          innerR + (rEnd - innerR) * 0.36,
+          24,
+          innerR * 0.85,
+          Math.sin(halfSpan) * innerR
+        );
+      } else {
+        target.lineTo(rEnd, 0);
+        target.lineTo(innerR * 0.85, Math.sin(halfSpan) * innerR);
+      }
+      target.closePath();
+      target.fillStyle = isWavy ? rayColor : midColor;
+      target.fill();
+      target.strokeStyle = outlineColor;
+      target.lineWidth = 2.5;
+      target.stroke();
+      target.restore();
+    }
+
+    // Outer gilded solar halo ring
+    target.beginPath();
+    target.arc(0, 0, innerR + 6, 0, Math.PI * 2);
+    target.fillStyle = outlineColor;
+    target.fill();
+
+    // Luminous amber-gold sun disc
+    const discGrad = target.createRadialGradient(-8, -8, 6, 0, 0, innerR);
+    discGrad.addColorStop(0, coreColor);
+    discGrad.addColorStop(0.55, rayColor);
+    discGrad.addColorStop(1, midColor);
+    target.beginPath();
+    target.arc(0, 0, innerR - 2, 0, Math.PI * 2);
+    target.fillStyle = discGrad;
+    target.fill();
+
+    // Inner decorative concentric sun ring
+    target.beginPath();
+    target.arc(0, 0, innerR * 0.62, 0, Math.PI * 2);
+    target.strokeStyle = coreColor;
+    target.lineWidth = 4;
+    target.stroke();
+
+    target.restore();
+  };
+
+  drawSunburst(ctx, '#fff3b8', '#c66810', '#f4a522', '#8f4708');
+  drawSunburst(eCtx, '#ffe28a', '#7c3c05', '#c47412', '#4a2003');
+
+  // Cloth roughness
+  rCtx.fillStyle = 'rgb(198,198,198)';
+  rCtx.fillRect(0, 0, size, size);
+
+  const map = new THREE.CanvasTexture(albedoC);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+
+  const emissiveMap = new THREE.CanvasTexture(emissiveC);
+  emissiveMap.colorSpace = THREE.SRGBColorSpace;
+
+  const roughnessMap = new THREE.CanvasTexture(roughC);
+  const normalMap = heightToNormalTexture(heights, size, 1.8);
+
+  const res: PBRTextureSet = { map, normalMap, roughnessMap, emissiveMap };
+  if (isCommand) cache.concordanceCommandSail = res;
+  else cache.concordanceSail = res;
+  return res;
+}
+
 

@@ -43,3 +43,43 @@ describe('persistence, replay and outcomes',()=>{
  it('all four outcomes are reachable and exportable',()=>{for(const category of ['decisive_victory','partial_victory','withdrawal','defeat'] as const){const s=command(battle(),{type:'DM_OVERRIDE',change:{reason:'Tabletop adjudication',outcome:category}});expect(s.phase).toBe('outcome');expect(outcomeReport(s).outcome).toBe(category);}let s=active();const transport=s.formations.find(f=>f.isAssaultCapable)!;transport.hull=0;s=command(s,{type:'END_ACTIVATION'});expect(s.outcome).toBe('defeat');});
  it('natural decisive and partial victories depend on corridor and survivors',()=>{for(const held of [false,true]){let s=active();const t=s.formations.find(f=>f.isAssaultCapable)!;t.position={q:9,r:4};s.defenseCharges=0;s.objectives.find(o=>o.id==='corridor')!.complete=held;s=command(s,{type:'END_ACTIVATION'});expect(s.outcome).toBe(held?'decisive_victory':'partial_victory');}});
 });
+describe('expanded 3x campaign map and shifting islands hazard',()=>{
+ it('campaign map expands to ~3x area (52x38 = 1,976 hexes) with all formations on legal tiles',()=>{
+  const s=createGame('shattered',1327);
+  expect(s.width).toBe(52);
+  expect(s.height).toBe(38);
+  expect(s.terrain).toHaveLength(1976);
+  const islandCount=s.terrain.filter(t=>t.terrain==='volcanic_island').length;
+  expect(islandCount).toBeGreaterThanOrEqual(80);
+  for(const f of s.formations){
+   const cell=s.terrain.find(t=>t.hex.q===f.position.q&&t.hex.r===f.position.r);
+   expect(cell).toBeDefined();
+   if(!f.static)expect(['volcanic_island','reef','coastal_battery']).not.toContain(cell!.terrain);
+  }
+ });
+ it('SHIFT_ISLANDS deterministically drifts islands, safely displaces adjacent ships, and replays cleanly',()=>{
+  let s=createGame('shattered',4242);
+  s=command(s,{type:'ADVANCE_PHASE'});
+  s=command(s,{type:'SELECT_PREPARATIONS',selections:['reinforcement','intelligence','covert_infiltration']});
+  s=command(s,{type:'CONFIRM_WAR_COUNCIL'});
+  s=command(s,{type:'START_BATTLE'});
+  // Place a ship right next to a volcanic island to test safe surge displacement
+  const islandTile=s.terrain.find(t=>t.terrain==='volcanic_island'&&t.hex.q>=10&&t.hex.q<=30)!;
+  const openAdj=neighbors(islandTile.hex).find(h=>s.terrain.find(t=>key(t.hex)===key(h))?.terrain==='open_sea')!;
+  s=command(s,{type:'DM_OVERRIDE',change:{reason:'Stage near island',formationId:'k-4',position:openAdj}});
+  const beforeIslands=s.terrain.filter(t=>t.terrain==='volcanic_island').map(t=>key(t.hex)).sort();
+  s=command(s,{type:'SET_SETTINGS',patch:{shiftingIslands:true}});
+  s=command(s,{type:'SHIFT_ISLANDS',reason:'Tectonic tremor'});
+  const afterIslands=s.terrain.filter(t=>t.terrain==='volcanic_island').map(t=>key(t.hex)).sort();
+  expect(afterIslands).not.toEqual(beforeIslands);
+  // Every living non-static formation must remain on a passable non-island hex!
+  for(const f of s.formations.filter(u=>u.hull>0&&!u.static)){
+   const cell=s.terrain.find(t=>key(t.hex)===key(f.position));
+   expect(['volcanic_island','reef','coastal_battery']).not.toContain(cell!.terrain);
+  }
+  // Full deterministic save/load & replay verification
+  const loaded=parseSave(serialize(s));
+  expect(loaded).toEqual(s);
+  expect(replay(s.scenarioId,s.seed,s.commands)).toEqual(s);
+ });
+});

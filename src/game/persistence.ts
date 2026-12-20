@@ -9,14 +9,15 @@ const simple=['ADVANCE_PHASE','CONFIRM_WAR_COUNCIL','RESET_COUNCIL','AUTO_DEPLOY
 const commandSchema=z.union([
  ...simple.map(type=>z.object({type:z.literal(type)}).strict()),
  z.object({type:z.literal('SET_CAMPAIGN'),patch:campaign}).strict(),
- z.object({type:z.literal('SET_SETTINGS'),patch:z.object({difficulty:z.enum(['story','standard','hard']),operationBudget:int.min(0).max(99),maxRounds:int.min(4).max(30),fog:z.boolean(),showIntent:z.boolean()}).partial().strict()}).strict(),
+ z.object({type:z.literal('SET_SETTINGS'),patch:z.object({difficulty:z.enum(['story','standard','hard']),operationBudget:int.min(0).max(99),maxRounds:int.min(4).max(30),fog:z.boolean(),showIntent:z.boolean(),shiftingIslands:z.boolean()}).partial().strict()}).strict(),
  z.object({type:z.literal('SELECT_PREPARATIONS'),selections:z.array(z.enum(['intelligence','reinforcement','arcane_sabotage','covert_infiltration','aeorian_exploitation'])).max(3)}).strict(),
  z.object({type:z.literal('DEPLOY'),formationId:id,to:hex,facing}).strict(),z.object({type:z.literal('ACTIVATE'),formationId:id}).strict(),z.object({type:z.literal('MOVE'),formationId:id,path:z.array(hex).min(1).max(20)}).strict(),
  z.object({type:z.literal('TURN'),formationId:id,direction:z.union([z.literal(-1),z.literal(1)])}).strict(),z.object({type:z.literal('FIRE'),formationId:id,weaponId:id,targetId:id}).strict(),
  z.object({type:z.literal('USE_ABILITY'),formationId:id,abilityId:z.enum(['repair','brace','ward_screen','disruption_pulse','storm_veil','aether_lance','emergency_translation']),target:z.union([id,hex]).optional()}).strict(),
  z.object({type:z.literal('LAUNCH_OPERATION'),operationId:id,targetId:id.optional(),custom:z.object({title:id,description:text,tokens:z.array(token).min(1).max(2)}).strict().optional()}).strict(),
  z.object({type:z.literal('RESOLVE_OPERATION'),resolutionId:id,outcome:z.enum(['success','partial_success','failure','aborted']),notes:text.optional()}).strict(),
- z.object({type:z.literal('DM_OVERRIDE'),change:z.object({reason:id,formationId:id.optional(),hull:int.min(0).max(999).optional(),shields:int.min(0).max(999).optional(),morale:int.min(0).max(100).optional(),position:hex.optional(),status:z.object({kind:status,rounds:int.min(1).max(99)}).optional(),removeStatus:status.optional(),objectiveId:id.optional(),campaign:campaign.optional(),outcome:outcome.optional()}).strict()}).strict()
+ z.object({type:z.literal('DM_OVERRIDE'),change:z.object({reason:id,formationId:id.optional(),hull:int.min(0).max(999).optional(),shields:int.min(0).max(999).optional(),morale:int.min(0).max(100).optional(),position:hex.optional(),status:z.object({kind:status,rounds:int.min(1).max(99)}).optional(),removeStatus:status.optional(),objectiveId:id.optional(),campaign:campaign.optional(),outcome:outcome.optional()}).strict()}).strict(),
+ z.object({type:z.literal('SHIFT_ISLANDS'),reason:text.optional()}).strict()
 ]);
 const envelope=z.object({schemaVersion:z.literal(1),scenarioId:z.enum(['tutorial','shattered']),seed:int.min(0).max(4294967295),commands:z.array(commandSchema).max(10000)}).passthrough();
 export function replay(scenario:'tutorial'|'shattered',seed:number,commands:Command[]){let s=createGame(scenario,seed);for(const [i,c] of commands.entries()){const r=applyCommand(s,c);if(r.error)throw Error(`Save command ${i+1} is invalid: ${r.error}`);s=r.state;}return s;}

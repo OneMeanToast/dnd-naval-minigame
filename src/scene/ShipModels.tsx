@@ -6,10 +6,20 @@ import * as THREE from 'three';
 import { Formation, Hex } from '@/game/types';
 import { has } from '@/game/engine';
 import { MODEL_ASSETS } from '@/components/modelAssets';
-import { getOceanHeight, getOceanSlope, SCENE_SCALE, sceneWorld } from './sceneTypes';
+import { getShipShortLabel } from '@/components/gameHelpers';
+import {
+  CameraMode,
+  getOceanHeight,
+  getOceanSlope,
+  SCENE_SCALE,
+  sceneWorld,
+  ShipHitReaction,
+} from './sceneTypes';
 import {
   getAeorianMetalPBR,
   getBasaltPBR,
+  getConcordanceHullPBR,
+  getConcordanceSunSailPBR,
   getGlowSpriteTexture,
   getIronwoodPBR,
   getKrynSailPBR,
@@ -213,9 +223,9 @@ function KrynWarshipMesh({
           normalMap={wood.normalMap}
           normalScale={new THREE.Vector2(1.2, 1.2)}
           roughnessMap={wood.roughnessMap}
-          color={isWreck ? '#2a282c' : '#8b8ca8'}
+          color={isWreck ? '#2a282c' : '#a8aed0'}
           metalness={0.28}
-          roughness={0.62}
+          roughness={0.56}
         />
       </mesh>
 
@@ -225,9 +235,9 @@ function KrynWarshipMesh({
         <meshStandardMaterial
           map={wood.map}
           normalMap={wood.normalMap}
-          color={isWreck ? '#262529' : '#7b7c96'}
+          color={isWreck ? '#262529' : '#969bbd'}
           metalness={0.32}
-          roughness={0.55}
+          roughness={0.52}
         />
       </mesh>
       {/* Quarterdeck gilded railing cap */}
@@ -242,9 +252,9 @@ function KrynWarshipMesh({
         <meshStandardMaterial
           map={wood.map}
           normalMap={wood.normalMap}
-          color={isWreck ? '#262529' : '#7b7c96'}
+          color={isWreck ? '#262529' : '#969bbd'}
           metalness={0.3}
-          roughness={0.58}
+          roughness={0.55}
         />
       </mesh>
 
@@ -485,105 +495,491 @@ function buildBatteryCliffGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/** Swept translucent hard-light Aeorian aether-vane wing mesh. */
-function AetherVaneWing({
-  side,
-  length,
-  height,
-  brassColor,
-  energyColor,
-  isWreck,
-}: {
-  side: -1 | 1;
-  length: number;
-  height: number;
-  brassColor: string;
-  energyColor: string;
-  isWreck: boolean;
-}) {
-  const vaneGeo = useMemo(() => {
-    const shape = new THREE.Shape();
-    shape.moveTo(0, 0);
-    shape.lineTo(-length * 0.85, height * 0.88);
-    shape.quadraticCurveTo(-length * 0.2, height * 1.04, length * 0.28, height * 0.36);
-    shape.lineTo(length * 0.16, 0);
-    shape.closePath();
-    return new THREE.ShapeGeometry(shape, 8);
-  }, [length, height]);
+/**
+ * Cambered, swept wing-like Concordance ribbed sail geometry.
+ * Local axes:
+ *   +X = span outward from mast (u: 0 at mast -> 1 at scalloped wingtip)
+ *   +Y = vertical chord (v: 0 at lower foot -> 1 at upper gaff peak)
+ *   +Z = windward belly camber
+ */
+function buildSolarWingSailGeometry(
+  span: number,
+  chord: number,
+  camber = 0.14
+): THREE.BufferGeometry {
+  const segU = 14;
+  const segV = 10;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
 
-  return (
-    <group rotation={[side * 0.42, side * 0.18, 0]}>
-      {/* Swept gilded brass structural spar */}
-      <mesh position={[-length * 0.42, height * 0.44, 0]} rotation={[0, 0, 0.78]}>
-        <cylinderGeometry args={[0.016, 0.032, Math.hypot(length * 0.85, height * 0.88), 8]} />
-        <meshStandardMaterial color={brassColor} metalness={0.94} roughness={0.18} />
+  for (let iu = 0; iu <= segU; iu++) {
+    const u = iu / segU; // 0 = inner mast luff, 1 = outer wingtip leech
+    // Wing-like silhouette: narrower at mast root, flaring proudly to a swept-up feathered outer edge
+    const bottomY = chord * (-0.34 + 0.14 * Math.pow(u, 1.35) - Math.sin(u * Math.PI) * 0.08);
+    const topY = chord * (0.44 + 0.42 * Math.pow(u, 0.82) + Math.sin(u * Math.PI * 0.85) * 0.08);
+    // Subtle scalloped sweep along the trailing edge
+    const tipSweepX = span * u;
+
+    for (let iv = 0; iv <= segV; iv++) {
+      const v = iv / segV;
+      // Scallop indentations between wing ribs at the outer wingtip
+      const ribScallop =
+        u > 0.72 ? -0.055 * span * ((u - 0.72) / 0.28) * Math.abs(Math.sin(v * Math.PI * 4)) : 0;
+      const x = tipSweepX + ribScallop;
+      const y = bottomY + (topY - bottomY) * v;
+      // Gentle aerodynamic wind-filled belly + subtle batten rib ridges
+      const billow =
+        Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * camber * span +
+        Math.pow(u, 1.6) * 0.08 * span;
+      const battenRidge = Math.pow(Math.max(0, Math.cos((v * 5 - Math.floor(v * 5) - 0.5) * Math.PI * 2)), 6) * 0.014;
+      const z = billow + battenRidge;
+
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  const row = segV + 1;
+  for (let iu = 0; iu < segU; iu++) {
+    for (let iv = 0; iv < segV; iv++) {
+      const a = iu * row + iv;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, c, b);
+      indices.push(b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** Cambered triangular jib foresail stretched between masthead (+Y) and bowsprit (+X). */
+function buildTriangularJibGeometry(
+  height: number,
+  base: number,
+  camber = 0.09
+): THREE.BufferGeometry {
+  const segU = 10;
+  const segV = 10;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let iv = 0; iv <= segV; iv++) {
+    const v = iv / segV; // 0 = foot, 1 = peak at masthead
+    const rowLen = base * (1 - v);
+    const y = v * height - (1 - v) * 0.04;
+    for (let iu = 0; iu <= segU; iu++) {
+      const u = iu / segU; // 0 = aft leech near mast, 1 = forward forestay
+      const x = u * rowLen;
+      const z = Math.sin(u * Math.PI) * Math.sin((1 - v * 0.92) * Math.PI) * camber * base;
+      positions.push(x, y, z);
+      uvs.push(u, v);
+    }
+  }
+
+  const row = segU + 1;
+  for (let iv = 0; iv < segV; iv++) {
+    for (let iu = 0; iu < segU; iu++) {
+      const a = iv * row + iu;
+      const b = a + 1;
+      const c = a + row;
+      const d = c + 1;
+      indices.push(a, b, c);
+      indices.push(b, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Paired port & starboard Concordance wing-like ribbed sails painted with
+ * a bold wavy amber-gold sunburst emblem and framed by physical gilded batten spars.
+ */
+function SolarWingSailPair({
+  position,
+  span,
+  chord,
+  sweepBack = 0.42,
+  dihedral = 0.24,
+  isCommand,
+  isWreck,
+  reduced,
+  phaseOffset = 0,
+}: {
+  position: [number, number, number];
+  span: number;
+  chord: number;
+  sweepBack?: number;
+  dihedral?: number;
+  isCommand: boolean;
+  isWreck: boolean;
+  reduced: boolean;
+  phaseOffset?: number;
+}) {
+  const portRef = useRef<THREE.Group>(null);
+  const stbdRef = useRef<THREE.Group>(null);
+
+  const wingGeo = useMemo(() => buildSolarWingSailGeometry(span, chord, 0.14), [span, chord]);
+  const sailTex = useMemo(() => getConcordanceSunSailPBR(isCommand), [isCommand]);
+
+  useFrame((state) => {
+    if (reduced || isWreck) return;
+    const sway = Math.sin(state.clock.elapsedTime * 1.65 + phaseOffset) * 0.045;
+    if (portRef.current) portRef.current.rotation.y = Math.PI * 0.5 + sweepBack + sway;
+    if (stbdRef.current) stbdRef.current.rotation.y = -Math.PI * 0.5 - sweepBack - sway;
+  });
+
+  const gold = isWreck ? '#594832' : '#e8be63';
+  const ribs = [
+    { y0: -chord * 0.28, y1: -chord * 0.2, r: 0.014 },
+    { y0: -chord * 0.06, y1: chord * 0.08, r: 0.015 },
+    { y0: chord * 0.16, y1: chord * 0.4, r: 0.017 },
+    { y0: chord * 0.42, y1: chord * 0.84, r: 0.022 },
+  ];
+
+  const renderWing = (side: -1 | 1) => (
+    <group
+      key={side}
+      ref={side === -1 ? portRef : stbdRef}
+      position={[0, 0, side * 0.04]}
+      rotation={[
+        0,
+        side === -1 ? Math.PI * 0.5 + sweepBack : -Math.PI * 0.5 - sweepBack,
+        dihedral,
+      ]}
+      scale={[1, 1, side === -1 ? 1 : -1]}
+    >
+      {/* Physical gilded radiating wing batten spars */}
+      {ribs.map((rib, idx) => {
+        const dx = span * (idx === 3 ? 1.03 : 0.98);
+        const dy = rib.y1 - rib.y0;
+        const len = Math.hypot(dx, dy);
+        const angle = Math.atan2(dy, dx);
+        return (
+          <mesh
+            key={idx}
+            position={[dx * 0.5, (rib.y0 + rib.y1) * 0.5, 0.025]}
+            rotation={[0, 0, angle - Math.PI / 2]}
+            castShadow
+          >
+            <cylinderGeometry args={[rib.r * 0.6, rib.r, len, 6]} />
+            <meshStandardMaterial color={gold} metalness={0.86} roughness={0.24} />
+          </mesh>
+        );
+      })}
+
+      {/* Sculpted gilded upper gaff finial tip */}
+      <mesh position={[span * 1.04, chord * 0.86, 0.04]} rotation={[0, 0, -0.4]}>
+        <coneGeometry args={[0.026, 0.14, 5]} />
+        <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
       </mesh>
-      {/* Secondary golden rib strut */}
-      <mesh position={[length * 0.06, height * 0.24, 0]} rotation={[0, 0, -0.46]}>
-        <cylinderGeometry args={[0.012, 0.022, height * 0.56, 6]} />
-        <meshStandardMaterial color={brassColor} metalness={0.92} roughness={0.2} />
-      </mesh>
-      {/* Translucent shimmering Aeorian hard-light energy sail */}
+
+      {/* Painted Sunburst Wing Sail Cloth */}
       {!isWreck && (
-        <mesh geometry={vaneGeo}>
+        <mesh geometry={wingGeo} castShadow>
           <meshStandardMaterial
-            color={energyColor}
-            emissive={energyColor}
-            emissiveIntensity={1.65}
-            toneMapped={false}
-            transparent
-            opacity={0.38}
+            map={sailTex.map}
+            normalMap={sailTex.normalMap}
+            normalScale={new THREE.Vector2(1.1, 1.1)}
+            roughnessMap={sailTex.roughnessMap}
+            emissive="#ffae34"
+            emissiveMap={sailTex.emissiveMap}
+            emissiveIntensity={isCommand ? 0.62 : 0.46}
+            color="#fff7e2"
+            roughness={0.74}
+            metalness={0.08}
             side={THREE.DoubleSide}
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
           />
         </mesh>
       )}
     </group>
   );
+
+  return (
+    <group position={position}>
+      {renderWing(-1)}
+      {renderWing(1)}
+    </group>
+  );
 }
 
-/** Dual-barrel gilded Aeorian dorsal arcane cannon turret. */
-function AeorianTurret({
+/** Elongated gilded Concordance bowsprit tipped with a radiant golden sun-medallion. */
+function SunMedallionBowsprit({
   position,
-  brassColor,
-  energyColor,
+  length,
+  medallionRadius,
+  isWreck,
+}: {
+  position: [number, number, number];
+  length: number;
+  medallionRadius: number;
+  isWreck: boolean;
+}) {
+  const gold = isWreck ? '#594832' : '#ebc268';
+  const warmWood = isWreck ? '#433728' : '#d6b478';
+
+  return (
+    <group position={position} rotation={[0, 0, 0.24]}>
+      {/* Main tapered honey-gold bowsprit spar */}
+      <mesh position={[length * 0.48, 0, 0]} rotation={[0, 0, -Math.PI / 2]} castShadow>
+        <cylinderGeometry args={[0.018, 0.048, length, 8]} />
+        <meshStandardMaterial color={warmWood} metalness={0.34} roughness={0.42} />
+      </mesh>
+      {/* Gilded scrollwork prow collar & filigree bands along bowsprit */}
+      {[0.14, 0.46, 0.78].map((frac, idx) => (
+        <mesh key={idx} position={[length * frac, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <torusGeometry args={[0.044 - frac * 0.02, 0.009, 6, 12]} />
+          <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
+        </mesh>
+      ))}
+      {/* Carved dolphin-striker scroll brace beneath the bowsprit */}
+      <mesh position={[length * 0.24, -0.09, 0]} rotation={[0, 0, 0.45]}>
+        <cylinderGeometry args={[0.01, 0.022, 0.22, 6]} />
+        <meshStandardMaterial color={gold} metalness={0.88} roughness={0.22} />
+      </mesh>
+
+      {/* Sculpted Golden Sun-Medallion Figurehead at the Bowsprit Tip */}
+      <group position={[length * 0.98, 0.01, 0]}>
+        {/* Outer gilded solar halo ring */}
+        <mesh rotation={[0, 0, 0]}>
+          <torusGeometry args={[medallionRadius, medallionRadius * 0.16, 8, 20]} />
+          <meshStandardMaterial color={gold} metalness={0.94} roughness={0.16} />
+        </mesh>
+        {/* Cross-plane solar ring so it reads richly from top-down AND side angles */}
+        <mesh rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[medallionRadius * 0.86, medallionRadius * 0.13, 6, 16]} />
+          <meshStandardMaterial color={gold} metalness={0.94} roughness={0.16} />
+        </mesh>
+        {/* 8 radiating golden sun-spikes around the medallion */}
+        {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => {
+          const a = (i * Math.PI) / 4;
+          const rayLen = i % 2 === 0 ? medallionRadius * 0.95 : medallionRadius * 0.65;
+          return (
+            <mesh
+              key={i}
+              position={[Math.cos(a) * (medallionRadius + rayLen * 0.42), Math.sin(a) * (medallionRadius + rayLen * 0.42), 0]}
+              rotation={[0, 0, a - Math.PI / 2]}
+            >
+              <coneGeometry args={[medallionRadius * 0.16, rayLen, 4]} />
+              <meshStandardMaterial color={gold} metalness={0.94} roughness={0.16} />
+            </mesh>
+          );
+        })}
+        {/* Luminous warm amber-gold sun disc core */}
+        <mesh>
+          <sphereGeometry args={[medallionRadius * 0.62, 10, 10]} />
+          <meshStandardMaterial
+            color={isWreck ? '#3d3020' : '#fff2bc'}
+            emissive={isWreck ? '#000000' : '#ffb830'}
+            emissiveIntensity={isWreck ? 0 : 2.6}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Crisp billowing cream-ivory triangular foresail jib stretched to the bowsprit. */
+function TriangularForesail({
+  position,
+  height,
+  base,
+  isWreck,
+}: {
+  position: [number, number, number];
+  height: number;
+  base: number;
+  isWreck: boolean;
+}) {
+  const jibGeo = useMemo(() => buildTriangularJibGeometry(height, base, 0.1), [height, base]);
+  if (isWreck) return null;
+
+  const stayLen = Math.hypot(height, base);
+  const stayAngle = Math.atan2(base, height);
+
+  return (
+    <group position={position}>
+      {/* Forestay gilded wire */}
+      <mesh position={[base * 0.5, height * 0.5, 0]} rotation={[0, 0, stayAngle]}>
+        <cylinderGeometry args={[0.006, 0.006, stayLen, 5]} />
+        <meshStandardMaterial color="#e5bc66" metalness={0.85} roughness={0.28} />
+      </mesh>
+      {/* Billowing ivory foresail */}
+      <mesh geometry={jibGeo} castShadow>
+        <meshStandardMaterial
+          color="#fbf1d6"
+          emissive="#f4b54a"
+          emissiveIntensity={0.12}
+          roughness={0.78}
+          metalness={0.05}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
+    </group>
+  );
+}
+
+/**
+ * Sweeping upturned Concordance stern gallery & scrolled transom arch,
+ * flanked by twin hanging brass stern lanterns with warm amber-gold bloom.
+ */
+function UpturnedTwinLanternStern({
+  position,
+  beam,
   scale = 1,
   isWreck,
 }: {
   position: [number, number, number];
-  brassColor: string;
-  energyColor: string;
+  beam: number;
   scale?: number;
   isWreck: boolean;
 }) {
+  const gold = isWreck ? '#594832' : '#e8be63';
+  const ivoryHull = isWreck ? '#463b2d' : '#edd9ad';
+  const honeyWood = isWreck ? '#3b3124' : '#caa05a';
+
   return (
     <group position={position} scale={scale}>
-      <mesh castShadow>
-        <cylinderGeometry args={[0.11, 0.16, 0.13, 6]} />
-        <meshStandardMaterial color="#2f2c3c" metalness={0.86} roughness={0.26} />
+      {/* Raised curved honey-gold stern quarterdeck cabin */}
+      <mesh position={[0.05, 0.11, 0]} castShadow>
+        <boxGeometry args={[0.38, 0.22, beam * 0.72]} />
+        <meshStandardMaterial color={ivoryHull} roughness={0.46} metalness={0.16} />
       </mesh>
-      <mesh position={[0, 0.07, 0]} rotation={[Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[0.11, 0.016, 6, 6]} />
-        <meshStandardMaterial color={brassColor} metalness={0.95} roughness={0.18} />
+      {/* Gilded cornice & cabin roof rail */}
+      <mesh position={[0.04, 0.23, 0]}>
+        <boxGeometry args={[0.42, 0.036, beam * 0.78]} />
+        <meshStandardMaterial color={gold} metalness={0.9} roughness={0.2} />
       </mesh>
-      {[-0.045, 0.045].map((zOff, idx) => (
-        <mesh key={idx} position={[0.2, 0.03, zOff]} rotation={[0, 0, Math.PI / 2]}>
-          <cylinderGeometry args={[0.018, 0.026, 0.34, 8]} />
-          <meshStandardMaterial color={brassColor} metalness={0.94} roughness={0.18} />
-        </mesh>
-      ))}
+
+      {/* Warm amber leaded stern gallery windows */}
       {!isWreck && (
-        <mesh position={[0.02, 0.09, 0]}>
-          <octahedronGeometry args={[0.045, 0]} />
+        <mesh position={[-0.145, 0.13, 0]}>
+          <boxGeometry args={[0.025, 0.1, beam * 0.56]} />
           <meshStandardMaterial
-            color="#fff2d6"
-            emissive={energyColor}
-            emissiveIntensity={2.8}
+            color="#fff2c8"
+            emissive="#ffaa30"
+            emissiveIntensity={2.4}
             toneMapped={false}
           />
         </mesh>
       )}
+
+      {/* Sweeping Upturned Stern Transom Crest curving gracefully aft & skyward */}
+      <mesh position={[-0.18, 0.25, 0]} rotation={[0, 0, 0.42]} castShadow>
+        <boxGeometry args={[0.12, 0.34, beam * 0.56]} />
+        <meshStandardMaterial color={honeyWood} roughness={0.42} metalness={0.28} />
+      </mesh>
+      <mesh position={[-0.27, 0.44, 0]} rotation={[0, 0, 0.76]} castShadow>
+        <boxGeometry args={[0.09, 0.26, beam * 0.38]} />
+        <meshStandardMaterial color={gold} metalness={0.9} roughness={0.2} />
+      </mesh>
+      {/* Upturned carved solar scroll volute finial at the very peak of the stern */}
+      <mesh position={[-0.36, 0.56, 0]} rotation={[0, Math.PI / 2, 0]}>
+        <torusGeometry args={[0.075, 0.02, 8, 16, Math.PI * 1.4]} />
+        <meshStandardMaterial color={gold} metalness={0.94} roughness={0.16} />
+      </mesh>
+
+      {/* Twin Flanking Brass Stern Lanterns on Ornate Curved Davits */}
+      {[-1, 1].map((side) => (
+        <group key={side} position={[-0.22, 0.32, side * (beam * 0.38)]}>
+          {/* Curved brass davit bracket */}
+          <mesh position={[0.04, 0.05, -side * 0.04]} rotation={[side * 0.35, 0, 0.4]}>
+            <cylinderGeometry args={[0.011, 0.016, 0.18, 6]} />
+            <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
+          </mesh>
+          {/* Brass lantern spire cap */}
+          <mesh position={[-0.04, 0.14, side * 0.02]}>
+            <coneGeometry args={[0.056, 0.09, 6]} />
+            <meshStandardMaterial color={gold} metalness={0.94} roughness={0.18} />
+          </mesh>
+          {/* Brass lantern base cup */}
+          <mesh position={[-0.04, 0.0, side * 0.02]}>
+            <cylinderGeometry args={[0.042, 0.026, 0.045, 6]} />
+            <meshStandardMaterial color={gold} metalness={0.94} roughness={0.18} />
+          </mesh>
+          {/* Warm glowing amber-gold stern lantern crystal */}
+          <mesh position={[-0.04, 0.065, side * 0.02]}>
+            <octahedronGeometry args={[0.055, 0]} />
+            <meshStandardMaterial
+              color={isWreck ? '#382c20' : '#fff6cf'}
+              emissive={isWreck ? '#000000' : '#ffad2e'}
+              emissiveIntensity={isWreck ? 0 : 3.2}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+/** Fluttering amber-gold & solar-crimson swallowtail masthead pennant streaming aft. */
+function MastPennant({
+  position,
+  length,
+  width,
+  isWreck,
+  reduced,
+  phase = 0,
+}: {
+  position: [number, number, number];
+  length: number;
+  width: number;
+  isWreck: boolean;
+  reduced: boolean;
+  phase?: number;
+}) {
+  const pennantRef = useRef<THREE.Mesh>(null);
+  const pennantGeo = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, width * 0.5);
+    shape.lineTo(-length, width * 0.24);
+    shape.lineTo(-length * 0.78, 0);
+    shape.lineTo(-length, -width * 0.24);
+    shape.lineTo(0, -width * 0.5);
+    shape.closePath();
+    return new THREE.ShapeGeometry(shape, 4);
+  }, [length, width]);
+
+  useFrame((state) => {
+    if (reduced || isWreck || !pennantRef.current) return;
+    pennantRef.current.rotation.y = Math.sin(state.clock.elapsedTime * 3.8 + phase) * 0.22;
+  });
+
+  if (isWreck) return null;
+
+  return (
+    <group position={position}>
+      {/* Golden mast finial spear */}
+      <mesh position={[0, 0.1, 0]}>
+        <coneGeometry args={[0.024, 0.22, 6]} />
+        <meshStandardMaterial color="#f0c869" metalness={0.94} roughness={0.16} />
+      </mesh>
+      {/* Streaming swallowtail pennant */}
+      <mesh ref={pennantRef} geometry={pennantGeo} position={[-0.01, -0.02, 0]}>
+        <meshStandardMaterial
+          color="#f6b23a"
+          emissive="#d96b14"
+          emissiveIntensity={0.45}
+          roughness={0.62}
+          side={THREE.DoubleSide}
+        />
+      </mesh>
     </group>
   );
 }
@@ -728,326 +1124,256 @@ function ConcordanceWarshipMesh({
   const ringRef = useRef<THREE.Group>(null);
   const orbRef = useRef<THREE.Mesh>(null);
 
-  const hullLen = isCommand ? 1.84 : isHunter ? 1.48 : isInterdictor ? 1.62 : 1.66;
-  const hullBeam = isCommand ? 0.72 : isHunter ? 0.42 : 0.58;
-  const hullDepth = isCommand ? 0.32 : isHunter ? 0.22 : 0.26;
+  // Class-scaled nautical dimensions preserving clear tactical hierarchy
+  const hullLen = isCommand ? 2.02 : isHunter ? 1.46 : isInterdictor ? 1.64 : 1.72;
+  const hullBeam = isCommand ? 0.76 : isHunter ? 0.44 : isInterdictor ? 0.56 : 0.62;
+  const hullDepth = isCommand ? 0.34 : isHunter ? 0.22 : isInterdictor ? 0.26 : 0.28;
+
+  const mainMastH = isCommand ? 1.64 : isHunter ? 1.12 : isInterdictor ? 1.28 : 1.38;
+  const foreMastH = isCommand ? 1.16 : 0;
+  const bowspritLen = isCommand ? 1.06 : isHunter ? 0.82 : isInterdictor ? 0.8 : 0.86;
+  const medallionRadius = isCommand ? 0.13 : isHunter ? 0.088 : isInterdictor ? 0.1 : 0.105;
+  const wingSpan = isCommand ? 1.06 : isHunter ? 0.74 : isInterdictor ? 0.82 : 0.92;
+  const wingChord = isCommand ? 0.9 : isHunter ? 0.58 : isInterdictor ? 0.7 : 0.78;
+  const wingSweep = isHunter ? 0.62 : isCommand ? 0.38 : 0.44;
+  const sternScale = isCommand ? 1.16 : isHunter ? 0.82 : isInterdictor ? 0.94 : 1.0;
 
   const hullGeo = useMemo(
-    () => buildLoftedHullGeometry(hullLen, hullBeam, hullDepth, true),
+    () => buildLoftedHullGeometry(hullLen, hullBeam, hullDepth, false),
     [hullLen, hullBeam, hullDepth]
   );
-  const outriggerGeo = useMemo(
-    () => buildLoftedHullGeometry(hullLen * 0.78, 0.16, 0.15, true),
-    [hullLen]
-  );
-  const metal = useMemo(() => getAeorianMetalPBR(), []);
+  const hullPBR = useMemo(() => getConcordanceHullPBR(), []);
 
   useFrame((state, delta) => {
     if (reduced || isWreck) return;
     if (ringRef.current) {
-      ringRef.current.rotation.x += delta * 1.35;
-      ringRef.current.rotation.y += delta * 0.95;
+      ringRef.current.rotation.y += delta * 1.15;
+      ringRef.current.rotation.z += delta * 0.65;
     }
     if (orbRef.current) {
-      const p = 1 + Math.sin(state.clock.elapsedTime * 3.4) * 0.12;
+      const p = 1 + Math.sin(state.clock.elapsedTime * 3.2) * 0.1;
       orbRef.current.scale.setScalar(p);
     }
   });
 
-  const brass = isWreck ? '#443c34' : '#e6be6a';
-  const energy = isWreck ? '#1e1518' : isCommand ? '#ffbe42' : isInterdictor ? '#c066ff' : '#f0a642';
-  const accentViolet = isWreck ? '#1d1624' : '#b268ff';
+  const gold = isWreck ? '#594832' : '#ebc268';
+  const warmTimber = isWreck ? '#433728' : '#d2a862';
+  const deckIvory = isWreck ? '#463b2d' : '#ecdab1';
   const deckY = hullDepth * 0.62;
+  const mainMastX = isCommand ? -0.06 : isHunter ? -0.04 : 0.02;
+  const foreMastX = hullLen * 0.25;
 
   return (
-    <group scale={1.18}>
-      {/* Sleek Lofted Aeorian Obsidian-Steel Hull (catches PMREM twilight reflections!) */}
+    <group scale={1.16}>
+      {/* Sleek Warm Honey-Gold & Ivory Lofted Hull with Embossed Gilded Scrollwork */}
       <mesh geometry={hullGeo} position={[0, 0.04, 0]} castShadow receiveShadow>
         <meshStandardMaterial
-          map={metal.map}
-          normalMap={metal.normalMap}
-          normalScale={new THREE.Vector2(1.4, 1.4)}
-          roughnessMap={metal.roughnessMap}
-          color={isWreck ? '#2a282e' : '#aca4bd'}
-          metalness={0.86}
-          roughness={0.26}
+          map={hullPBR.map}
+          normalMap={hullPBR.normalMap}
+          normalScale={new THREE.Vector2(1.25, 1.25)}
+          roughnessMap={hullPBR.roughnessMap}
+          color={isWreck ? '#594b38' : '#fff5dd'}
+          metalness={0.14}
+          roughness={0.44}
         />
       </mesh>
 
-      {/* Ornate Gilded Armillary Ribs wrapping the hull flanks */}
-      {[-0.22, 0.06, 0.3].map((xFrac, idx) => (
-        <mesh
-          key={idx}
-          position={[hullLen * xFrac, deckY + 0.02, 0]}
-          rotation={[0, Math.PI / 2, 0]}
-        >
-          <torusGeometry args={[hullBeam * 0.44, 0.02, 6, 14, Math.PI]} />
-          <meshStandardMaterial color={brass} metalness={0.94} roughness={0.18} />
-        </mesh>
-      ))}
-
-      {/* Twin Sweeping Gilded Crescent-Horn Ram Prow cradling an Aeorian Focusing Crystal */}
+      {/* Sculpted Gilded Gunwale Rails & Scrollwork Cheek-Strakes along both flanks */}
       {[-1, 1].map((side) => (
-        <group
-          key={side}
-          position={[hullLen * 0.48, deckY + 0.06, side * (isInterdictor ? 0.2 : 0.13)]}
-          rotation={[0, -side * 0.2, 0.16]}
-        >
-          <mesh rotation={[0, 0, -Math.PI / 2]} castShadow>
-            <coneGeometry args={[0.055, isCommand ? 0.56 : 0.44, 4]} />
-            <meshStandardMaterial color={brass} metalness={0.95} roughness={0.16} />
+        <group key={side}>
+          {/* Upper gilded gunwale molding */}
+          <mesh position={[0.02, deckY + 0.05, side * (hullBeam * 0.45)]}>
+            <boxGeometry args={[hullLen * 0.74, 0.028, 0.028]} />
+            <meshStandardMaterial color={gold} metalness={0.9} roughness={0.2} />
           </mesh>
+          {/* Swept gilded scrollwork prow cheek rails */}
+          <mesh
+            position={[hullLen * 0.36, deckY + 0.08, side * (hullBeam * 0.24)]}
+            rotation={[0, -side * 0.36, 0.24]}
+          >
+            <boxGeometry args={[hullLen * 0.28, 0.032, 0.024]} />
+            <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
+          </mesh>
+          {/* Subtle gilded midship filigree rosette medallions along hull flanks */}
+          {[-0.18, 0.06, 0.26].map((xFrac, idx) => (
+            <mesh
+              key={idx}
+              position={[hullLen * xFrac, deckY - 0.01, side * (hullBeam * 0.475)]}
+              rotation={[0, side > 0 ? 0 : Math.PI, 0]}
+            >
+              <torusGeometry args={[0.042, 0.011, 6, 12]} />
+              <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
+            </mesh>
+          ))}
         </group>
       ))}
-      {!isWreck && (
-        <mesh position={[hullLen * 0.54, deckY + 0.08, 0]}>
-          <octahedronGeometry args={[isCommand ? 0.11 : 0.08, 0]} />
-          <meshStandardMaterial
-            color="#fff6d8"
-            emissive={energy}
-            emissiveIntensity={3.4}
-            toneMapped={false}
-          />
+
+      {/* Raised Ivory-Gold Forecastle Step & Midship Deck Hatch */}
+      <mesh position={[hullLen * 0.26, deckY + 0.04, 0]} castShadow>
+        <boxGeometry args={[hullLen * 0.22, 0.06, hullBeam * 0.56]} />
+        <meshStandardMaterial color={deckIvory} roughness={0.5} metalness={0.12} />
+      </mesh>
+      <mesh position={[0.04, deckY + 0.055, 0]}>
+        <boxGeometry args={[0.28, 0.05, hullBeam * 0.36]} />
+        <meshStandardMaterial color={warmTimber} roughness={0.48} metalness={0.22} />
+      </mesh>
+
+      {/* Elongated Gilded Sun-Medallion Bowsprit */}
+      <SunMedallionBowsprit
+        position={[hullLen * 0.44, deckY + 0.14, 0]}
+        length={bowspritLen}
+        medallionRadius={medallionRadius}
+        isWreck={isWreck}
+      />
+
+      {/* Upturned Twin-Lantern Stern Gallery & Scrolled Transom */}
+      <UpturnedTwinLanternStern
+        position={[-hullLen * 0.36, deckY + 0.04, 0]}
+        beam={hullBeam}
+        scale={sternScale}
+        isWreck={isWreck}
+      />
+
+      {/* MAINMAST + PAIRED WING-LIKE RIBBED SUNBURST SAILS + MASTHEAD PENNANT */}
+      <group position={[mainMastX, deckY + 0.04, 0]}>
+        {/* Tapered honey-gold mainmast */}
+        <mesh position={[0, mainMastH * 0.5, 0]} castShadow>
+          <cylinderGeometry args={[0.022, 0.048, mainMastH, 8]} />
+          <meshStandardMaterial color={warmTimber} roughness={0.44} metalness={0.26} />
         </mesh>
-      )}
-
-      {/* Glowing Inlaid Waterline Aether Keel Conduits along both flanks */}
-      {!isWreck &&
-        [-1, 1].map((side) => (
-          <mesh
-            key={side}
-            position={[0.02, deckY - 0.04, side * (hullBeam * 0.47)]}
-          >
-            <boxGeometry args={[hullLen * 0.68, 0.032, 0.03]} />
-            <meshStandardMaterial
-              color="#fff0cc"
-              emissive={isInterdictor ? accentViolet : energy}
-              emissiveIntensity={2.8}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
-
-      {/* HUNTER ARCHETYPE: Predatory Scythe-Wing Trimaran Outriggers & Thrusters */}
-      {isHunter && (
-        <>
-          {[-1, 1].map((side) => (
-            <group key={side}>
-              <mesh
-                geometry={outriggerGeo}
-                position={[0.08, 0.05, side * 0.46]}
-                castShadow
-              >
-                <meshStandardMaterial
-                  map={metal.map}
-                  normalMap={metal.normalMap}
-                  color={isWreck ? '#26242a' : '#b2a9c4'}
-                  metalness={0.86}
-                  roughness={0.26}
-                />
-              </mesh>
-              {/* Swept gilded cross-arch strut linking main hull to outrigger */}
-              <mesh position={[0.02, deckY + 0.08, side * 0.25]} rotation={[side * 0.24, 0, 0]}>
-                <boxGeometry args={[0.18, 0.05, 0.44]} />
-                <meshStandardMaterial color={brass} metalness={0.94} roughness={0.18} />
-              </mesh>
-              {/* Outrigger razor prow blade */}
-              <mesh
-                position={[hullLen * 0.46, deckY + 0.02, side * 0.46]}
-                rotation={[0, 0, -Math.PI / 2]}
-              >
-                <coneGeometry args={[0.05, 0.32, 4]} />
-                <meshStandardMaterial color={brass} metalness={0.95} roughness={0.16} />
-              </mesh>
-              {/* Glowing aft arcane thruster pod */}
-              {!isWreck && (
-                <mesh position={[-hullLen * 0.34, deckY + 0.02, side * 0.46]}>
-                  <sphereGeometry args={[0.065, 10, 10]} />
-                  <meshStandardMaterial
-                    color="#fff0ff"
-                    emissive={accentViolet}
-                    emissiveIntensity={3.6}
-                    toneMapped={false}
-                  />
-                </mesh>
-              )}
-            </group>
-          ))}
-        </>
-      )}
-
-      {/* TIERED GOTHIC-AEORIAN CATHEDRAL SUPERSTRUCTURE (replaces plain boxes!) */}
-      <group position={[-hullLen * 0.16, deckY, 0]}>
-        {/* Lower tapered octagonal bastion */}
-        <mesh position={[0, 0.14, 0]} castShadow>
-          <cylinderGeometry args={[hullBeam * 0.34, hullBeam * 0.44, 0.28, 8]} />
-          <meshStandardMaterial
-            map={metal.map}
-            normalMap={metal.normalMap}
-            color={isWreck ? '#222126' : '#8f87a2'}
-            metalness={0.84}
-            roughness={0.28}
-          />
+        {/* Gilded crow's-nest collar */}
+        <mesh position={[0, mainMastH * 0.72, 0]}>
+          <cylinderGeometry args={[0.088, 0.062, 0.065, 8]} />
+          <meshStandardMaterial color={gold} metalness={0.9} roughness={0.2} />
         </mesh>
-        <mesh position={[0, 0.28, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[hullBeam * 0.34, 0.024, 6, 8]} />
-          <meshStandardMaterial color={brass} metalness={0.94} roughness={0.18} />
+        <mesh position={[0, mainMastH * 0.34, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.052, 0.013, 6, 12]} />
+          <meshStandardMaterial color={gold} metalness={0.92} roughness={0.18} />
         </mesh>
 
-        {/* Upper Gothic Command Spire (taller & grander on Command Dreadnought) */}
-        <mesh position={[-0.08, isCommand ? 0.44 : 0.32, 0]} castShadow>
-          <cylinderGeometry args={[0.1, hullBeam * 0.26, isCommand ? 0.5 : 0.32, 6]} />
-          <meshStandardMaterial
-            map={metal.map}
-            normalMap={metal.normalMap}
-            color={isWreck ? '#222126' : '#7b748f'}
-            metalness={0.84}
-            roughness={0.28}
-          />
-        </mesh>
+        {/* Paired Port & Starboard Wing-Like Ribbed Sunburst Sails */}
+        <SolarWingSailPair
+          position={[0, mainMastH * 0.44, 0]}
+          span={wingSpan}
+          chord={wingChord}
+          sweepBack={wingSweep}
+          dihedral={isHunter ? 0.3 : 0.24}
+          isCommand={isCommand}
+          isWreck={isWreck}
+          reduced={reduced}
+          phaseOffset={0}
+        />
 
-        {/* Arched Gilded Flying Buttresses framing the bridge */}
-        {[-1, 1].map((side) => (
-          <mesh
-            key={side}
-            position={[-0.06, isCommand ? 0.34 : 0.24, side * (hullBeam * 0.32)]}
-            rotation={[side * 0.42, 0, 0]}
-          >
-            <boxGeometry args={[0.08, isCommand ? 0.46 : 0.3, 0.045]} />
-            <meshStandardMaterial color={brass} metalness={0.94} roughness={0.18} />
-          </mesh>
-        ))}
+        {/* Fluttering Swallowtail Mainmast Pennant */}
+        <MastPennant
+          position={[0, mainMastH + 0.02, 0]}
+          length={isCommand ? 0.68 : isHunter ? 0.48 : 0.54}
+          width={isCommand ? 0.14 : 0.1}
+          isWreck={isWreck}
+          reduced={reduced}
+          phase={0.4}
+        />
 
-        {/* Blooming Stained-Arcane-Glass Bridge Windows */}
-        {!isWreck && (
-          <mesh position={[hullBeam * 0.28, isCommand ? 0.38 : 0.24, 0]}>
-            <boxGeometry args={[0.08, isCommand ? 0.14 : 0.09, hullBeam * 0.38]} />
-            <meshStandardMaterial
-              color="#fff6d6"
-              emissive={energy}
-              emissiveIntensity={3.2}
-              toneMapped={false}
-            />
-          </mesh>
-        )}
-
-        {/* Slender Gilded Gothic Cathedral Spire Tip */}
-        {!isCommand && (
-          <mesh position={[-0.08, 0.62, 0]}>
-            <coneGeometry args={[0.075, 0.38, 6]} />
-            <meshStandardMaterial color={brass} metalness={0.95} roughness={0.18} />
-          </mesh>
+        {/* COMMAND FLAGSHIP: Rotating Golden Solar Meridian Crown Halo on Mainmast */}
+        {isCommand && !isWreck && (
+          <group ref={ringRef} position={[0, mainMastH * 0.86, 0]}>
+            <mesh>
+              <torusGeometry args={[0.26, 0.022, 8, 28]} />
+              <meshStandardMaterial
+                color="#fff0b8"
+                emissive="#ffae2b"
+                emissiveIntensity={2.6}
+                toneMapped={false}
+              />
+            </mesh>
+            <mesh rotation={[Math.PI / 2, 0.5, 0]}>
+              <torusGeometry args={[0.19, 0.016, 8, 22]} />
+              <meshStandardMaterial color={gold} metalness={0.95} roughness={0.16} />
+            </mesh>
+          </group>
         )}
       </group>
 
-      {/* SWEPT GILDED AETHER-VANE CELESTIAL WINGS (unmistakable Concordance fantasy silhouette!) */}
-      {[-1, 1].map((side) => (
-        <group
-          key={side}
-          position={[
-            isHunter ? -0.18 : -0.1,
-            deckY + (isCommand ? 0.32 : 0.2),
-            side * (hullBeam * 0.36),
-          ]}
-        >
-          <AetherVaneWing
-            side={side as -1 | 1}
-            length={isCommand ? 0.92 : isHunter ? 0.62 : 0.74}
-            height={isCommand ? 0.88 : isHunter ? 0.56 : 0.68}
-            brassColor={brass}
-            energyColor={isInterdictor ? accentViolet : energy}
+      {/* COMMAND FLAGSHIP SECOND MAST: Foremast with Paired Forward Sunburst Wing-Sails + Dual Foresails */}
+      {isCommand && (
+        <group position={[foreMastX, deckY + 0.06, 0]}>
+          <mesh position={[0, foreMastH * 0.5, 0]} castShadow>
+            <cylinderGeometry args={[0.018, 0.036, foreMastH, 8]} />
+            <meshStandardMaterial color={warmTimber} roughness={0.44} metalness={0.26} />
+          </mesh>
+          <mesh position={[0, foreMastH * 0.7, 0]}>
+            <cylinderGeometry args={[0.066, 0.048, 0.05, 8]} />
+            <meshStandardMaterial color={gold} metalness={0.9} roughness={0.2} />
+          </mesh>
+          <SolarWingSailPair
+            position={[0, foreMastH * 0.44, 0]}
+            span={0.74}
+            chord={0.64}
+            sweepBack={0.34}
+            dihedral={0.22}
+            isCommand={true}
+            isWreck={isWreck}
+            reduced={reduced}
+            phaseOffset={1.3}
+          />
+          <MastPennant
+            position={[0, foreMastH + 0.02, 0]}
+            length={0.5}
+            width={0.11}
+            isWreck={isWreck}
+            reduced={reduced}
+            phase={1.8}
+          />
+          {/* Tandem Outer & Inner Triangular Foresails stretched to the elongated bowsprit */}
+          <TriangularForesail
+            position={[0.04, 0.16, 0]}
+            height={foreMastH * 0.78}
+            base={bowspritLen * 0.96}
+            isWreck={isWreck}
+          />
+          <TriangularForesail
+            position={[0.02, 0.12, 0]}
+            height={foreMastH * 0.58}
+            base={bowspritLen * 0.62}
             isWreck={isWreck}
           />
         </group>
-      ))}
-
-      {/* Dual-Barrel Gilded Dorsal Arcane Turrets */}
-      {!isInterdictor && (
-        <AeorianTurret
-          position={[hullLen * 0.22, deckY + 0.12, 0]}
-          brassColor={brass}
-          energyColor={energy}
-          scale={isCommand ? 1.15 : isHunter ? 0.82 : 1.0}
-          isWreck={isWreck}
-        />
       )}
-      {(isCommand || (!isHunter && !isInterdictor)) && (
-        <AeorianTurret
-          position={[-hullLen * 0.36, deckY + 0.14, 0]}
-          brassColor={brass}
-          energyColor={energy}
-          scale={isCommand ? 1.05 : 0.88}
+
+      {/* SINGLE-MAST VESSELS (Line, Interdictor, Hunter): Crisp Triangular Foresail stretched to Bowsprit */}
+      {!isCommand && (
+        <TriangularForesail
+          position={[mainMastX + 0.04, deckY + 0.2, 0]}
+          height={mainMastH * 0.72}
+          base={hullLen * 0.44 - mainMastX + bowspritLen * 0.72}
           isWreck={isWreck}
         />
       )}
 
-      {/* COMMAND FLAGSHIP: Colossal Triple-Ring Rotating Golden Meridian Crown */}
-      {isCommand && !isWreck && (
-        <group position={[-hullLen * 0.2, deckY + 0.96, 0]}>
-          <mesh>
-            <coneGeometry args={[0.14, 0.55, 8]} />
-            <meshStandardMaterial color={brass} metalness={0.95} roughness={0.16} />
-          </mesh>
-          <group ref={ringRef} position={[0, 0.28, 0]}>
-            <mesh>
-              <torusGeometry args={[0.46, 0.036, 10, 40]} />
-              <meshStandardMaterial
-                color="#ffeaad"
-                emissive="#f5a825"
-                emissiveIntensity={2.8}
-                toneMapped={false}
-              />
-            </mesh>
-            <mesh rotation={[Math.PI / 2, 0.55, 0]}>
-              <torusGeometry args={[0.35, 0.028, 10, 36]} />
-              <meshStandardMaterial color={brass} metalness={0.95} roughness={0.18} />
-            </mesh>
-            <mesh rotation={[0.6, 0, Math.PI / 2]}>
-              <torusGeometry args={[0.25, 0.022, 8, 28]} />
-              <meshStandardMaterial
-                color="#f0d4ff"
-                emissive={accentViolet}
-                emissiveIntensity={2.8}
-                toneMapped={false}
-              />
-            </mesh>
-          </group>
-          <mesh ref={orbRef} position={[0, 0.28, 0]}>
-            <icosahedronGeometry args={[0.13, 1]} />
-            <meshStandardMaterial
-              color="#ffffff"
-              emissive="#ffb838"
-              emissiveIntensity={4.0}
-              toneMapped={false}
-            />
-          </mesh>
-        </group>
-      )}
-
-      {/* INTERDICTOR: Levitating Forward Containment Astrolabe Orb */}
+      {/* INTERDICTOR SPECIALIST: Foredeck Gilded-Amethyst Containment Astrolabe Orb (anti-teleport silhouette) */}
       {isInterdictor && !isWreck && (
-        <group position={[hullLen * 0.16, deckY + 0.44, 0]}>
+        <group position={[hullLen * 0.26, deckY + 0.34, 0]}>
           <group ref={ringRef}>
             <mesh>
-              <torusGeometry args={[0.42, 0.032, 10, 36]} />
+              <torusGeometry args={[0.26, 0.024, 8, 28]} />
               <meshStandardMaterial
                 color="#f2d6ff"
-                emissive="#a240ff"
-                emissiveIntensity={3.5}
+                emissive="#a848ff"
+                emissiveIntensity={3.2}
                 toneMapped={false}
               />
             </mesh>
             <mesh rotation={[0, Math.PI / 2, 0]}>
-              <torusGeometry args={[0.32, 0.026, 10, 32]} />
-              <meshStandardMaterial color={brass} metalness={0.95} roughness={0.18} />
+              <torusGeometry args={[0.2, 0.018, 8, 22]} />
+              <meshStandardMaterial color={gold} metalness={0.94} roughness={0.18} />
             </mesh>
           </group>
           <mesh ref={orbRef}>
-            <octahedronGeometry args={[0.15, 1]} />
+            <octahedronGeometry args={[0.1, 1]} />
             <meshStandardMaterial
               color="#ffffff"
-              emissive="#b254ff"
-              emissiveIntensity={4.2}
+              emissive="#b85cff"
+              emissiveIntensity={3.8}
               toneMapped={false}
             />
           </mesh>
@@ -1163,9 +1489,13 @@ export interface ShipUnitProps {
   isValidTarget: boolean;
   isHoveredTarget: boolean;
   onSelect: () => void;
+  cameraMode: CameraMode;
   reduced: boolean;
   speed: number;
   recentPath?: { path: Hex[]; stamp: number };
+  hitReaction?: ShipHitReaction;
+  fireToken?: number;
+  hitChanceBadge?: string | null;
   showPlates: boolean;
 }
 
@@ -1176,15 +1506,21 @@ export function ShipUnit({
   isValidTarget,
   isHoveredTarget,
   onSelect,
+  cameraMode,
   reduced,
   speed,
   recentPath,
+  hitReaction,
+  fireToken,
+  hitChanceBadge,
   showPlates,
 }: ShipUnitProps) {
   const rootRef = useRef<THREE.Group>(null);
   const hullPivotRef = useRef<THREE.Group>(null);
   const wakeRef = useRef<THREE.Mesh>(null);
   const reticleRef = useRef<THREE.Mesh>(null);
+  const vipRingRef = useRef<THREE.Mesh>(null);
+  const hitFlashRef = useRef<THREE.Mesh>(null);
   const foamMap = useMemo(() => getSeafoamTexture(), []);
   const glowSprite = useMemo(() => getGlowSpriteTexture(), []);
 
@@ -1193,12 +1529,17 @@ export function ShipUnit({
   const targetYaw = -f.facing * (Math.PI / 3);
   const currentYaw = useRef(targetYaw);
   const lastPathStamp = useRef(0);
+  const lastFireToken = useRef(0);
+  const fireRecoilAge = useRef(99);
+  const lastHitToken = useRef(0);
+  const hitAge = useRef(99);
+  const hitKindRef = useRef<'shield' | 'hull' | 'crit'>('hull');
   const waypoints = useRef<THREE.Vector3[]>([]);
   const isSailing = useRef(false);
 
   const isWreck = f.hull <= 0;
   const isEnemy = f.faction === 'concordance';
-  const factionColor = isEnemy ? '#e8b05c' : '#bd8fff';
+  const factionColor = isEnemy ? '#f0ab4c' : f.isAssaultCapable ? '#ffd978' : '#b788ff';
   const asset = MODEL_ASSETS[`${f.faction}:${f.archetype}`] ?? MODEL_ASSETS[f.archetype];
 
   useFrame((state, delta) => {
@@ -1213,6 +1554,19 @@ export function ShipUnit({
         return new THREE.Vector3(w.x, 0, w.z);
       });
     }
+
+    if (fireToken && fireToken !== lastFireToken.current && !reduced) {
+      lastFireToken.current = fireToken;
+      fireRecoilAge.current = 0;
+    }
+    fireRecoilAge.current = Math.min(99, fireRecoilAge.current + delta);
+
+    if (hitReaction && hitReaction.token !== lastHitToken.current && !reduced) {
+      lastHitToken.current = hitReaction.token;
+      hitAge.current = 0;
+      hitKindRef.current = hitReaction.kind;
+    }
+    hitAge.current = Math.min(99, hitAge.current + delta);
 
     const goal = new THREE.Vector3(dest.x, 0, dest.z);
     let desiredYaw = targetYaw;
@@ -1253,7 +1607,7 @@ export function ShipUnit({
       group.position.y = 0;
     } else {
       const waveY = reduced ? 0 : getOceanHeight(group.position.x, group.position.z, t);
-      group.position.y = isWreck ? waveY - 0.16 : waveY + 0.04;
+      group.position.y = isWreck ? waveY - 0.16 : waveY + 0.06;
     }
 
     if (hullPivotRef.current) {
@@ -1263,19 +1617,51 @@ export function ShipUnit({
         hullPivotRef.current.rotation.x = 0.24;
       } else if (!f.static && !reduced) {
         const slope = getOceanSlope(group.position.x, group.position.z, t);
-        hullPivotRef.current.rotation.z = THREE.MathUtils.clamp(-slope.dx * 0.46, -0.17, 0.17);
-        hullPivotRef.current.rotation.x = THREE.MathUtils.clamp(slope.dz * 0.46, -0.17, 0.17);
+        // Subtle broadside recoil kick (0..0.32s) + synced impact jolt (0.50..0.85s)
+        const recoil =
+          fireRecoilAge.current < 0.32
+            ? Math.sin((fireRecoilAge.current / 0.32) * Math.PI) * 0.18
+            : 0;
+        const impactElapsed = hitAge.current - 0.5;
+        const hitJolt =
+          impactElapsed > 0 && impactElapsed < 0.38
+            ? Math.sin(impactElapsed * 34) * (1 - impactElapsed / 0.38) * 0.22
+            : 0;
+        hullPivotRef.current.rotation.z =
+          THREE.MathUtils.clamp(-slope.dx * 0.44, -0.17, 0.17) + recoil;
+        hullPivotRef.current.rotation.x =
+          THREE.MathUtils.clamp(slope.dz * 0.44, -0.17, 0.17) + hitJolt;
       } else {
         hullPivotRef.current.rotation.z = 0;
         hullPivotRef.current.rotation.x = 0;
       }
     }
 
+    if (hitFlashRef.current) {
+      const impactElapsed = hitAge.current - 0.5;
+      const activeFlash = !reduced && impactElapsed >= 0 && impactElapsed < 0.42;
+      hitFlashRef.current.visible = activeFlash;
+      if (activeFlash) {
+        const p = impactElapsed / 0.42;
+        const sc = 0.85 + p * 0.65;
+        hitFlashRef.current.scale.setScalar(sc);
+        const mat = hitFlashRef.current.material as THREE.MeshBasicMaterial;
+        mat.opacity = (1 - p) * 0.72;
+        mat.color.set(
+          hitKindRef.current === 'shield'
+            ? '#6ee8ff'
+            : hitKindRef.current === 'crit'
+              ? '#ffe066'
+              : '#ff7d38'
+        );
+      }
+    }
+
     if (wakeRef.current) {
-      const wakeTargetOpacity = isWreck || f.static ? 0 : isSailing.current ? 0.65 : 0.24;
+      const wakeTargetOpacity = isWreck || f.static ? 0 : isSailing.current ? 0.68 : 0.26;
       const mat = wakeRef.current.material as THREE.MeshBasicMaterial;
       mat.opacity = THREE.MathUtils.lerp(mat.opacity, wakeTargetOpacity, Math.min(1, delta * 5));
-      const wakeScale = isSailing.current ? 1.45 : 0.92;
+      const wakeScale = isSailing.current ? 1.48 : 0.94;
       wakeRef.current.scale.set(wakeScale, wakeScale, 1);
     }
 
@@ -1284,23 +1670,34 @@ export function ShipUnit({
       const pulse = 1 + Math.sin(t * 5.2) * 0.08;
       reticleRef.current.scale.setScalar(pulse);
     }
+
+    if (vipRingRef.current && !reduced) {
+      const pulse = 1 + Math.sin(t * 2.8) * 0.06;
+      vipRingRef.current.scale.setScalar(pulse);
+    }
   });
 
   const ringColor = isValidTarget
     ? isHoveredTarget
-      ? '#ff5e4d'
-      : '#ff8a4c'
+      ? '#ff5242'
+      : '#ff9048'
     : isActive
-      ? '#ffe69c'
+      ? '#ffe89e'
       : selected
-        ? '#f5d78e'
+        ? '#f7db92'
         : factionColor;
+
+  const shortLabel = getShipShortLabel(f);
+  const platePos: [number, number, number] =
+    cameraMode === 'tactical'
+      ? [0, 0.35, 1.12]
+      : [0, f.static ? 1.28 : 1.42, 0.22];
 
   return (
     <group
       ref={rootRef}
       position={initialPos.current}
-      scale={1.42}
+      scale={f.static ? 1.54 : 1.66}
       onClick={(e) => {
         e.stopPropagation();
         onSelect();
@@ -1308,42 +1705,80 @@ export function ShipUnit({
     >
       {/* Soft Feathered Tabletop Miniature Contact Shadow on Ocean Surface */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.08, 0.04, 0.1]}>
-        <planeGeometry args={[2.1, 2.1]} />
+        <planeGeometry args={[2.15, 2.15]} />
         <meshBasicMaterial
           alphaMap={glowSprite}
           color="#02090f"
           transparent
-          opacity={0.62}
+          opacity={0.66}
           depthWrite={false}
         />
       </mesh>
 
-      {/* Diegetic Base Ring */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-        <ringGeometry args={[selected || isActive ? 0.8 : 0.68, selected || isActive ? 0.9 : 0.74, 36]} />
-        <meshBasicMaterial
-          color={ringColor}
-          transparent
-          opacity={isWreck ? 0.22 : isActive || selected || isValidTarget ? 0.92 : 0.52}
-          depthWrite={false}
-        />
-      </mesh>
-
-      {/* Valid Target Pulsing Crosshair Ring */}
-      {isValidTarget && !isWreck && (
-        <mesh ref={reticleRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]}>
-          <ringGeometry args={[0.95, 1.08, 6]} />
-          <meshStandardMaterial
-            color={isHoveredTarget ? '#ff5544' : '#ff984f'}
-            emissive="#ff5522"
-            emissiveIntensity={2.4}
-            toneMapped={false}
+      {/* Bold Diegetic Tactical Base Plinth (high figure-ground contrast on dark sea) */}
+      {!isWreck && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
+          <circleGeometry args={[selected || isActive ? 0.86 : 0.78, 32]} />
+          <meshBasicMaterial
+            color={ringColor}
             transparent
-            opacity={0.94}
+            opacity={isActive ? 0.32 : selected || isValidTarget ? 0.26 : 0.16}
             depthWrite={false}
           />
         </mesh>
       )}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]}>
+        <ringGeometry args={[selected || isActive ? 0.78 : 0.7, selected || isActive ? 0.92 : 0.82, 36]} />
+        <meshBasicMaterial
+          color={ringColor}
+          transparent
+          opacity={isWreck ? 0.22 : isActive || selected || isValidTarget ? 0.96 : 0.74}
+          depthWrite={false}
+        />
+      </mesh>
+
+      {/* VIP Assault Transport Golden Crown Halo */}
+      {f.isAssaultCapable && !isWreck && (
+        <mesh ref={vipRingRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]}>
+          <ringGeometry args={[0.98, 1.07, 36]} />
+          <meshBasicMaterial
+            color="#ffdf80"
+            transparent
+            opacity={0.78}
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+      )}
+
+      {/* Valid Target Pulsing Crosshair Ring */}
+      {isValidTarget && !isWreck && (
+        <mesh ref={reticleRef} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.13, 0]}>
+          <ringGeometry args={[0.96, 1.12, 6]} />
+          <meshStandardMaterial
+            color={isHoveredTarget ? '#ff5544' : '#ff984f'}
+            emissive="#ff5522"
+            emissiveIntensity={2.6}
+            toneMapped={false}
+            transparent
+            opacity={0.96}
+            depthWrite={false}
+          />
+        </mesh>
+      )}
+
+      {/* Synced Shield / Hull Impact Flash Shell */}
+      <mesh ref={hitFlashRef} position={[0, 0.45, 0]} visible={false}>
+        <icosahedronGeometry args={[0.95, 1]} />
+        <meshBasicMaterial
+          color="#6ee8ff"
+          wireframe
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
 
       {/* Ship Hull & Facing Pivot */}
       <group ref={hullPivotRef}>
@@ -1363,11 +1798,11 @@ export function ShipUnit({
           </mesh>
         )}
 
-        {/* Facing Protractor Arrow */}
+        {/* Bold High-Contrast Bow Facing Chevron */}
         {!isWreck && !f.static && (
-          <mesh position={[1.08, 0.1, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
-            <coneGeometry args={[0.12, 0.28, 3]} />
-            <meshBasicMaterial color={ringColor} transparent opacity={0.9} />
+          <mesh position={[1.05, 0.13, 0]} rotation={[-Math.PI / 2, 0, -Math.PI / 2]}>
+            <coneGeometry args={[0.19, 0.38, 3]} />
+            <meshBasicMaterial color={ringColor} transparent opacity={0.96} />
           </mesh>
         )}
 
@@ -1387,24 +1822,31 @@ export function ShipUnit({
         <ShipStatusAuras f={f} reduced={reduced} />
       </group>
 
-      {/* Crisp Compact Screen-Space Ship Plate */}
+      {/* Keel-Anchored, Clickable Role Ship Plate */}
       {showPlates && !isWreck && (
         <Html
-          position={[0, f.static ? 2.2 : 2.35, 0]}
+          position={platePos}
           center
           zIndexRange={[4, 0]}
-          style={{ pointerEvents: 'none' }}
+          style={{ pointerEvents: 'auto' }}
         >
-          <div
-            className={`ship-plate ${f.faction} ${selected ? 'selected' : ''} ${isActive ? 'active' : ''} ${isValidTarget ? 'targetable' : ''}`}
+          <button
+            type="button"
+            className={`ship-plate ${f.faction} ${f.isAssaultCapable ? 'vip' : ''} ${selected ? 'selected' : ''} ${isActive ? 'active' : ''} ${isValidTarget ? 'targetable' : ''}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect();
+            }}
           >
             <div className="plate-head">
-              <span className="plate-id">
-                {f.isAssaultCapable ? '★ ' : ''}
-                {f.id.toUpperCase()}
-              </span>
-              {isActive && <span className="plate-ap">{f.ap} AP</span>}
-              {!isActive && f.activatedThisRound && <span className="plate-done">DONE</span>}
+              <span className="plate-id">{shortLabel}</span>
+              {hitChanceBadge ? (
+                <span className="plate-odds">{hitChanceBadge}</span>
+              ) : isActive ? (
+                <span className="plate-ap">{f.ap} AP</span>
+              ) : f.activatedThisRound ? (
+                <span className="plate-done">DONE</span>
+              ) : null}
             </div>
             <div className="plate-bars">
               <div className="plate-bar hull">
@@ -1421,7 +1863,7 @@ export function ShipUnit({
                 {f.statusEffects.map((st) => st.kind.slice(0, 4).toUpperCase()).join(' · ')}
               </div>
             )}
-          </div>
+          </button>
         </Html>
       )}
     </group>

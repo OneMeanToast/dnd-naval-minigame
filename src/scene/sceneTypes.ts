@@ -41,7 +41,20 @@ export interface CombatEffectEvent {
   critical?: boolean;
   damageText?: string;
   destroyed?: boolean;
+  shieldAbsorbed?: number;
+  hullDamage?: number;
   createdAt: number;
+}
+
+export interface TablePingEvent {
+  id: number;
+  hex: Hex;
+  createdAt: number;
+}
+
+export interface ShipHitReaction {
+  token: number;
+  kind: 'shield' | 'hull' | 'crit';
 }
 
 export interface BattlefieldSceneProps {
@@ -49,23 +62,30 @@ export interface BattlefieldSceneProps {
   titleMode?: boolean;
   selectedId: string | null;
   activeWeaponId: string | null;
+  hoveredWeaponId: string | null;
   activeAbilityId: string | null;
   interactionMode: InteractionMode;
   hoveredHex: Hex | null;
   onHoverHex: (h: Hex | null) => void;
   onSelectShip: (id: string) => void;
-  onHexClick: (h: Hex) => void;
+  onHexClick: (h: Hex, shiftKey?: boolean) => void;
   reachablePaths: Map<string, Hex[]>;
   validWeaponTargets: Set<string>;
   validAbilityTargets: Set<string>;
   validTranslationHexes: Set<string>;
+  showThreatZones: boolean;
+  opRangeOverlay: { hex: Hex; radius: number } | null;
+  pings: TablePingEvent[];
   cameraMode: CameraMode;
   reduced: boolean;
   speed: number;
   focusSelected: boolean;
+  cinematicTarget: Hex | null;
   cameraRevision: number;
   vfxQueue: CombatEffectEvent[];
   shipPaths: Record<string, { path: Hex[]; stamp: number }>;
+  shipHits: Record<string, ShipHitReaction>;
+  shipFires: Record<string, number>;
   showPlates: boolean;
 }
 

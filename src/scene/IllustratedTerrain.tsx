@@ -192,6 +192,7 @@ function IllustratedIslandPlate({
   tiltZ,
   reduced,
   isOuterRim,
+  lowTier,
 }: {
   x: number;
   z: number;
@@ -207,6 +208,7 @@ function IllustratedIslandPlate({
   tiltZ: number;
   reduced: boolean;
   isOuterRim?: boolean;
+  lowTier?: boolean;
 }) {
   const embersRef = useRef<THREE.Points>(null);
   const glowRef = useRef<THREE.Mesh>(null);
@@ -273,7 +275,14 @@ function IllustratedIslandPlate({
         scale={[flipX ? -1 : 1, 1, 1]}
         receiveShadow
       >
-        <planeGeometry args={[sizeX, sizeZ, isOuterRim ? 18 : 36, isOuterRim ? 18 : 36]} />
+        <planeGeometry
+          args={[
+            sizeX,
+            sizeZ,
+            isOuterRim ? 8 : lowTier ? 16 : 32,
+            isOuterRim ? 8 : lowTier ? 16 : 32,
+          ]}
+        />
         <meshStandardMaterial
           map={colorTex}
           normalMap={normalTex}
@@ -283,9 +292,9 @@ function IllustratedIslandPlate({
           displacementBias={-0.06}
           emissive="#ffffff"
           emissiveMap={emissiveTex}
-          emissiveIntensity={isOuterRim ? 1.15 : 1.75}
+          emissiveIntensity={isOuterRim ? 1.05 : 1.7}
           transparent
-          alphaTest={0.04}
+          alphaTest={0.11}
           roughness={0.82}
           metalness={0.06}
           side={THREE.DoubleSide}
@@ -437,7 +446,18 @@ function IllustratedArcaneStorm({
 
   return (
     <group position={[x, 0, z]}>
-      <mesh ref={lowerRef} position={[0, 1.45, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      {/* Truthful 1-hex arcane storm hazard boundary ring */}
+      <mesh position={[0, 0.16, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
+        <ringGeometry args={[0.78 * SCENE_SCALE, 0.91 * SCENE_SCALE, 6]} />
+        <meshBasicMaterial
+          color="#c788ff"
+          transparent
+          opacity={0.62}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+      <mesh ref={lowerRef} position={[0, 1.25, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[size, size]} />
         <meshBasicMaterial
           map={stormTex}
@@ -446,13 +466,13 @@ function IllustratedArcaneStorm({
           depthWrite={false}
         />
       </mesh>
-      <mesh ref={upperRef} position={[0, 2.25, 0]} rotation={[-Math.PI / 2, 0, 1.1]}>
-        <planeGeometry args={[size * 0.82, size * 0.82]} />
+      <mesh ref={upperRef} position={[0, 1.9, 0]} rotation={[-Math.PI / 2, 0, 1.1]}>
+        <planeGeometry args={[size * 0.78, size * 0.78]} />
         <meshBasicMaterial
           map={stormTex}
           color="#d8b4ff"
           transparent
-          opacity={0.46}
+          opacity={0.44}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
         />
@@ -462,7 +482,7 @@ function IllustratedArcaneStorm({
 }
 
 /**
- * Feathered painterly seafoam current streams painted softly into rough_sea hexes.
+ * Refined directional seafoam swell chevrons painted cleanly inside rough_sea hexes (2 MV cost).
  */
 function RoughSeaCurrents({
   hexes,
@@ -474,38 +494,34 @@ function RoughSeaCurrents({
   const streamTex = useMemo(() => {
     const c = document.createElement('canvas');
     c.width = 256;
-    c.height = 128;
+    c.height = 256;
     const ctx = c.getContext('2d')!;
-    ctx.clearRect(0, 0, 256, 128);
+    ctx.clearRect(0, 0, 256, 256);
 
-    const drawRibbon = (yBase: number, amp: number, width: number, alpha: number) => {
-      const grad = ctx.createLinearGradient(0, 0, 256, 0);
-      grad.addColorStop(0, 'rgba(130, 225, 235, 0)');
-      grad.addColorStop(0.22, `rgba(145, 232, 240, ${alpha})`);
-      grad.addColorStop(0.55, `rgba(215, 248, 252, ${alpha * 1.15})`);
-      grad.addColorStop(0.82, `rgba(120, 215, 228, ${alpha * 0.85})`);
-      grad.addColorStop(1, 'rgba(120, 215, 228, 0)');
+    const drawWave = (yBase: number, width: number, alpha: number) => {
+      const grad = ctx.createLinearGradient(34, yBase, 222, yBase);
+      grad.addColorStop(0, 'rgba(110, 218, 228, 0)');
+      grad.addColorStop(0.28, `rgba(130, 226, 236, ${alpha})`);
+      grad.addColorStop(0.55, `rgba(210, 248, 252, ${alpha * 1.15})`);
+      grad.addColorStop(0.8, `rgba(110, 218, 228, ${alpha * 0.7})`);
+      grad.addColorStop(1, 'rgba(110, 218, 228, 0)');
       ctx.strokeStyle = grad;
       ctx.lineCap = 'round';
       ctx.lineWidth = width;
       ctx.beginPath();
-      for (let x = 14; x <= 242; x += 4) {
-        const t = (x - 14) / 228;
-        const y = yBase + Math.sin(t * Math.PI * 2.2) * amp;
-        if (x === 14) ctx.moveTo(x, y);
+      for (let x = 36; x <= 220; x += 4) {
+        const t = (x - 36) / 184;
+        const y = yBase + Math.sin(t * Math.PI * 3.0) * 7.5;
+        if (x === 36) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
     };
 
-    ctx.filter = 'blur(3.5px)';
-    drawRibbon(34, 9, 10, 0.34);
-    drawRibbon(64, 11, 13, 0.44);
-    drawRibbon(96, 8, 9, 0.3);
-    ctx.filter = 'blur(1px)';
-    drawRibbon(34, 9, 3, 0.45);
-    drawRibbon(64, 11, 4, 0.58);
-    drawRibbon(96, 8, 2.8, 0.4);
+    ctx.filter = 'blur(1.2px)';
+    drawWave(86, 5, 0.38);
+    drawWave(128, 6, 0.48);
+    drawWave(170, 5, 0.36);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -525,9 +541,10 @@ function RoughSeaCurrents({
     if (!groupRef.current || reduced) return;
     const t = state.clock.elapsedTime;
     groupRef.current.children.forEach((child, idx) => {
-      const m = child as THREE.Mesh;
+      const m = child.children[0] as THREE.Mesh | undefined;
+      if (!m) return;
       const mat = m.material as THREE.MeshBasicMaterial;
-      mat.opacity = 0.55 + Math.sin(t * 2.0 + idx * 1.1) * 0.16;
+      mat.opacity = 0.48 + Math.sin(t * 2.0 + idx * 1.1) * 0.14;
     });
   });
 
@@ -537,22 +554,29 @@ function RoughSeaCurrents({
     <group ref={groupRef}>
       {hexes.map((h) => {
         const p = sceneWorld(h);
-        const angle = (seeded01(h.q * 17 + h.r * 29) - 0.5) * 0.45 - 0.15;
+        const angle = (seeded01(h.q * 17 + h.r * 29) - 0.5) * 0.35 - 0.12;
         return (
-          <mesh
-            key={key(h)}
-            position={[p.x, 0.13, p.z]}
-            rotation={[-Math.PI / 2, 0, angle]}
-          >
-            <planeGeometry args={[2.15 * SCENE_SCALE, 1.55 * SCENE_SCALE]} />
-            <meshBasicMaterial
-              map={streamTex}
-              transparent
-              opacity={0.62}
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-            />
-          </mesh>
+          <group key={key(h)} position={[p.x, 0.13, p.z]}>
+            <mesh rotation={[-Math.PI / 2, 0, angle]}>
+              <planeGeometry args={[1.65 * SCENE_SCALE, 1.65 * SCENE_SCALE]} />
+              <meshBasicMaterial
+                map={streamTex}
+                transparent
+                opacity={0.52}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </mesh>
+            <mesh rotation={[-Math.PI / 2, 0, Math.PI / 6]} position={[0, 0.01, 0]}>
+              <ringGeometry args={[0.8 * SCENE_SCALE, 0.87 * SCENE_SCALE, 6]} />
+              <meshBasicMaterial
+                color="#57d4db"
+                transparent
+                opacity={0.28}
+                depthWrite={false}
+              />
+            </mesh>
+          </group>
         );
       })}
     </group>
@@ -560,7 +584,7 @@ function RoughSeaCurrents({
 }
 
 /**
- * Flanking compact hand-painted basalt sea-stacks guarding narrow_channel hexes.
+ * Flanking compact hand-painted basalt sea-stacks + amber channel markers guarding narrow_channel hexes.
  */
 function NarrowChannelPillars({
   hexes,
@@ -574,7 +598,7 @@ function NarrowChannelPillars({
   cragNormalTex: THREE.Texture;
 }) {
   if (hexes.length === 0) return null;
-  const cragSize = 1.72 * SCENE_SCALE;
+  const cragSize = 1.52 * SCENE_SCALE;
 
   return (
     <group>
@@ -582,6 +606,16 @@ function NarrowChannelPillars({
         const p = sceneWorld(h);
         return (
           <group key={key(h)} position={[p.x, 0, p.z]}>
+            {/* Subtle amber hex channel marker showing Line-of-Battle restriction */}
+            <mesh position={[0, 0.14, 0]} rotation={[-Math.PI / 2, 0, Math.PI / 6]}>
+              <ringGeometry args={[0.78 * SCENE_SCALE, 0.88 * SCENE_SCALE, 6]} />
+              <meshBasicMaterial
+                color="#eab866"
+                transparent
+                opacity={0.34}
+                depthWrite={false}
+              />
+            </mesh>
             {([-1, 1] as const).map((side) => (
               <mesh
                 key={side}
@@ -589,16 +623,16 @@ function NarrowChannelPillars({
                 rotation={[-Math.PI / 2, 0, side * 0.12]}
                 scale={[side, 1, 1]}
               >
-                <planeGeometry args={[cragSize, cragSize, 20, 20]} />
+                <planeGeometry args={[cragSize, cragSize, 14, 14]} />
                 <meshStandardMaterial
                   map={cragTex}
                   normalMap={cragNormalTex}
                   normalScale={NORMAL_SCALE_HERO}
                   displacementMap={cragHeightTex}
-                  displacementScale={1.45}
+                  displacementScale={1.35}
                   displacementBias={-0.05}
                   transparent
-                  alphaTest={0.05}
+                  alphaTest={0.11}
                   roughness={0.84}
                   metalness={0.05}
                   side={THREE.DoubleSide}
@@ -685,10 +719,14 @@ export function IllustratedTerrain({
   s,
   corridorOpen,
   reduced,
+  tactical = false,
+  lowTier = false,
 }: {
   s: GameState;
   corridorOpen: boolean;
   reduced: boolean;
+  tactical?: boolean;
+  lowTier?: boolean;
 }) {
   const textureUrls = useMemo(
     () => [
@@ -717,7 +755,7 @@ export function IllustratedTerrain({
     ISLAND_VARIANTS.forEach((v, i) => {
       const c = loaded[i];
       c.colorSpace = THREE.SRGBColorSpace;
-      c.anisotropy = 8;
+      c.anisotropy = lowTier ? 2 : 8;
       c.needsUpdate = true;
       colorMap[v] = c;
 
@@ -728,7 +766,7 @@ export function IllustratedTerrain({
 
       const nm = loaded[n * 2 + i];
       nm.colorSpace = THREE.NoColorSpace;
-      nm.anisotropy = 4;
+      nm.anisotropy = lowTier ? 1 : 4;
       nm.needsUpdate = true;
       normalMap[v] = nm;
 
@@ -741,7 +779,7 @@ export function IllustratedTerrain({
     const base = n * 4;
     const reefColor = loaded[base];
     reefColor.colorSpace = THREE.SRGBColorSpace;
-    reefColor.anisotropy = 8;
+    reefColor.anisotropy = lowTier ? 2 : 8;
     reefColor.needsUpdate = true;
 
     const reefNormal = loaded[base + 1];
@@ -750,7 +788,7 @@ export function IllustratedTerrain({
 
     const leviathanColor = loaded[base + 2];
     leviathanColor.colorSpace = THREE.SRGBColorSpace;
-    leviathanColor.anisotropy = 8;
+    leviathanColor.anisotropy = lowTier ? 2 : 8;
     leviathanColor.needsUpdate = true;
 
     const leviathanNormal = loaded[base + 3];
@@ -759,7 +797,7 @@ export function IllustratedTerrain({
 
     const stormTex = loaded[base + 4];
     stormTex.colorSpace = THREE.SRGBColorSpace;
-    stormTex.anisotropy = 4;
+    stormTex.anisotropy = lowTier ? 1 : 4;
     stormTex.needsUpdate = true;
 
     return {
@@ -773,7 +811,7 @@ export function IllustratedTerrain({
       leviathanNormal,
       stormTex,
     };
-  }, [loaded]);
+  }, [loaded, lowTier]);
 
   const {
     islandClusters,
@@ -839,7 +877,7 @@ export function IllustratedTerrain({
 
   return (
     <group>
-      {/* Playable Volcanic Island Massifs — each cluster gets a unique hero 2.5D PBR illustration */}
+      {/* Playable Volcanic Island Massifs — truthful tightened footprints matching blocked hexes */}
       {islandClusters.map((cluster, idx) => {
         const variant: IslandVariantKey =
           cluster.hexes.length === 1
@@ -848,11 +886,10 @@ export function IllustratedTerrain({
               : 'jungle_mesa'
             : ISLAND_VARIANTS[idx % ISLAND_VARIANTS.length];
 
-        const footprint = cluster.span * (cluster.hexes.length === 1 ? 1.38 : 1.22);
-        // Sculpted 2.5D relief height (recessed bays stay at sea level, ridges pop with crisp normal lighting)
-        const relief = cluster.hexes.length === 1 ? 1.05 : 1.55;
+        const footprint = cluster.span * (cluster.hexes.length === 1 ? 1.18 : 1.08);
+        const relief = cluster.hexes.length === 1 ? 1.0 : 1.45;
         const flipX = seeded01(cluster.seed + 11) > 0.5;
-        const tiltZ = (seeded01(cluster.seed + 29) - 0.5) * 0.14;
+        const tiltZ = (seeded01(cluster.seed + 29) - 0.5) * 0.12;
 
         return (
           <IllustratedIslandPlate
@@ -870,6 +907,7 @@ export function IllustratedTerrain({
             flipX={flipX}
             tiltZ={tiltZ}
             reduced={reduced}
+            lowTier={lowTier}
           />
         );
       })}
@@ -877,7 +915,7 @@ export function IllustratedTerrain({
       {/* Compact rocky sea-stack pedestal grounding every Coastal Battery fortification */}
       {batteryHexes.map((h) => {
         const p = sceneWorld(h);
-        const sz = 2.45 * SCENE_SCALE;
+        const sz = 2.1 * SCENE_SCALE;
         return (
           <IllustratedIslandPlate
             key={`bat-base-${key(h)}`}
@@ -885,7 +923,7 @@ export function IllustratedTerrain({
             z={p.z}
             sizeX={sz}
             sizeZ={sz}
-            reliefHeight={1.05}
+            reliefHeight={0.95}
             variant="seastack_crags"
             colorTex={textures.colorMap.seastack_crags}
             heightTex={textures.heightMap.seastack_crags}
@@ -894,53 +932,57 @@ export function IllustratedTerrain({
             flipX={h.r % 2 === 0}
             tiltZ={0}
             reduced={reduced}
+            lowTier={lowTier}
           />
         );
       })}
 
-      {/* Expansive Outer-Archipelago Framing Ring (18 scenic islands, reefs & leviathan shoals) */}
-      {outerLandmarks.map((lm) => {
-        if (lm.kind === 'island' && lm.variant) {
+      {/* Outer-Archipelago Framing Ring (culled in pure Tactical top-down or software lowTier for crisp chart clarity) */}
+      {!tactical &&
+        !lowTier &&
+        outerLandmarks.map((lm) => {
+          if (lm.kind === 'island' && lm.variant) {
+            return (
+              <IllustratedIslandPlate
+                key={lm.id}
+                x={lm.x}
+                z={lm.z}
+                sizeX={lm.size}
+                sizeZ={lm.size}
+                reliefHeight={lm.reliefHeight}
+                variant={lm.variant}
+                colorTex={textures.colorMap[lm.variant]}
+                heightTex={textures.heightMap[lm.variant]}
+                normalTex={textures.normalMap[lm.variant]}
+                emissiveTex={textures.emissiveMap[lm.variant]}
+                flipX={lm.flipX}
+                tiltZ={lm.tiltZ}
+                reduced={reduced}
+                isOuterRim
+                lowTier={lowTier}
+              />
+            );
+          }
+          const isLeviathan = lm.kind === 'leviathan';
           return (
-            <IllustratedIslandPlate
+            <IllustratedReefShoal
               key={lm.id}
               x={lm.x}
               z={lm.z}
               sizeX={lm.size}
               sizeZ={lm.size}
-              reliefHeight={lm.reliefHeight}
-              variant={lm.variant}
-              colorTex={textures.colorMap[lm.variant]}
-              heightTex={textures.heightMap[lm.variant]}
-              normalTex={textures.normalMap[lm.variant]}
-              emissiveTex={textures.emissiveMap[lm.variant]}
+              colorTex={isLeviathan ? textures.leviathanColor : textures.reefColor}
+              normalTex={isLeviathan ? textures.leviathanNormal : textures.reefNormal}
               flipX={lm.flipX}
               tiltZ={lm.tiltZ}
-              reduced={reduced}
-              isOuterRim
             />
           );
-        }
-        const isLeviathan = lm.kind === 'leviathan';
-        return (
-          <IllustratedReefShoal
-            key={lm.id}
-            x={lm.x}
-            z={lm.z}
-            sizeX={lm.size}
-            sizeZ={lm.size}
-            colorTex={isLeviathan ? textures.leviathanColor : textures.reefColor}
-            normalTex={isLeviathan ? textures.leviathanNormal : textures.reefNormal}
-            flipX={lm.flipX}
-            tiltZ={lm.tiltZ}
-          />
-        );
-      })}
+        })}
 
       {/* Playable Turquoise Shipwreck & Leviathan-Bone Reef Shoals */}
       {reefClusters.map((rc, idx) => {
-        const sx = Math.max(rc.width * 1.28, 3.3 * SCENE_SCALE);
-        const sz = Math.max(rc.depth * 1.28, 3.3 * SCENE_SCALE);
+        const sx = Math.max(rc.width * 1.12, 2.75 * SCENE_SCALE);
+        const sz = Math.max(rc.depth * 1.12, 2.75 * SCENE_SCALE);
         const useLeviathan = idx % 2 === 1;
         return (
           <IllustratedReefShoal
@@ -952,12 +994,12 @@ export function IllustratedTerrain({
             colorTex={useLeviathan ? textures.leviathanColor : textures.reefColor}
             normalTex={useLeviathan ? textures.leviathanNormal : textures.reefNormal}
             flipX={idx % 2 === 1}
-            tiltZ={(seeded01(rc.seed + 7) - 0.5) * 0.25}
+            tiltZ={(seeded01(rc.seed + 7) - 0.5) * 0.22}
           />
         );
       })}
 
-      {/* Floating 2.5D Arcane Storm Vortices */}
+      {/* Truthful 1-Hex Arcane Storm Vortices */}
       {stormHexes.map((h) => {
         const p = sceneWorld(h);
         return (
@@ -965,7 +1007,7 @@ export function IllustratedTerrain({
             key={`storm-${key(h)}`}
             x={p.x}
             z={p.z}
-            size={3.5 * SCENE_SCALE}
+            size={1.92 * SCENE_SCALE}
             stormTex={textures.stormTex}
             reduced={reduced}
           />

@@ -25,8 +25,72 @@ function setup(s:GameState){if(s.setupApplied)return;const c=s.campaign;s.defens
  if(c.aerenyaStatus==='with_khedrisil'){s.specialOperationsRemaining=Math.max(0,s.specialOperationsRemaining-1);log(s,'Aerenya remains with Khedrisil: diplomatic uncertainty consumes one operation opportunity; no allegiance or fate is inferred.','story');}
  if(c.collectiveStatus==='saved'&&c.crucibleStatus==='liberated'){s.revealRounds=2;living(s,'kryn').forEach(f=>f.abilityCharges.disruption_pulse+=1);}
  const mult=s.settings.difficulty==='story'?0.75:s.settings.difficulty==='hard'?1.2:1;living(s,'concordance').forEach(f=>{f.maxHull=Math.round(f.maxHull*mult);f.hull=f.maxHull;});
- for(const prep of s.preparations){if(prep==='reinforcement')living(s,'kryn').forEach(f=>{f.maxHull+=20;f.hull+=20;});if(prep==='intelligence')s.revealRounds=Math.max(1,s.revealRounds);if(prep==='arcane_sabotage'){const battery=s.formations.find(f=>f.static);if(battery)status(battery,'disabled',3);}if(prep==='covert_infiltration')s.deploymentZones=s.terrain.filter(t=>t.hex.q<=4&&!['volcanic_island','reef','coastal_battery'].includes(t.terrain)).map(t=>t.hex);if(prep==='aeorian_exploitation')living(s,'kryn').forEach(f=>f.abilityCharges.disruption_pulse+=c.collectiveStatus==='saved'&&c.crucibleStatus==='liberated'?2:1);log(s,`${PREPARATIONS[prep].label}: ${PREPARATIONS[prep].effect}`,'story');}
- s.setupApplied=true;log(s,`Campaign applied: ${s.defenseCharges} perimeter charges; reserves round ${s.reservesRound}.`,'story');}
+  for(const prep of s.preparations){if(prep==='reinforcement')living(s,'kryn').forEach(f=>{f.maxHull+=20;f.hull+=20;});if(prep==='intelligence')s.revealRounds=Math.max(1,s.revealRounds);if(prep==='arcane_sabotage'){const battery=s.formations.find(f=>f.static);if(battery)status(battery,'disabled',3);}if(prep==='covert_infiltration'){const maxCol=s.width>20?7:4;s.deploymentZones=s.terrain.filter(t=>t.hex.q<=maxCol&&!['volcanic_island','reef','coastal_battery'].includes(t.terrain)).map(t=>t.hex);}if(prep==='aeorian_exploitation')living(s,'kryn').forEach(f=>f.abilityCharges.disruption_pulse+=c.collectiveStatus==='saved'&&c.crucibleStatus==='liberated'?2:1);log(s,`${PREPARATIONS[prep].label}: ${PREPARATIONS[prep].effect}`,'story');}
+  s.setupApplied=true;log(s,`Campaign applied: ${s.defenseCharges} perimeter charges; reserves round ${s.reservesRound}.`,'story');}
+function shiftIslands(s:GameState,reason?:string):number{
+ const byKey=new Map(s.terrain.map(t=>[key(t.hex),t]));
+ const islandTiles=s.terrain.filter(t=>t.terrain==='volcanic_island').sort((a,b)=>a.hex.q-b.hex.q||a.hex.r-b.hex.r);
+ const visited=new Set<string>();const clusters:Hex[][]=[];
+ for(const tile of islandTiles){const k=key(tile.hex);if(visited.has(k))continue;const q=[tile.hex];const group:Hex[]=[];visited.add(k);while(q.length){const cur=q.shift()!;group.push(cur);for(const n of neighbors(cur)){const nk=key(n);if(!visited.has(nk)&&byKey.get(nk)?.terrain==='volcanic_island'){visited.add(nk);q.push(n);}}}clusters.push(group);}
+ if(!clusters.length)return 0;
+ const minQ=s.width>20?6:2,maxQ=s.width-3,minR=1,maxR=s.height-2;
+ const targetCount=Math.min(clusters.length,s.width>20?3:1);
+ const pool=[...clusters];let shifted=0;
+ const compass=['East','Southeast','Southwest','West','Northwest','Northeast'];
+ const movedNotes:string[]=[];
+ for(let step=0;step<targetCount&&pool.length>0;step++){
+  const pickIdx=die(s,pool.length)-1;
+  const cluster=pool.splice(pickIdx,1)[0];
+  const clusterKeys=new Set(cluster.map(key));
+  const startDir=die(s,6)-1;
+  for(let attempt=0;attempt<6;attempt++){
+   const dirIdx=(startDir+attempt)%6;
+   const dir=directions[dirIdx];
+   const nextHexes=cluster.map(h=>add(h,dir));
+   const nextKeys=new Set(nextHexes.map(key));
+   const legalTiles=nextHexes.every(h=>{
+    if(h.q<minQ||h.q>maxQ||h.r<minR||h.r>maxR)return false;
+    const cell=byKey.get(key(h));if(!cell)return false;
+    if(clusterKeys.has(key(h)))return true;
+    return !['volcanic_island','reef','coastal_battery','astrolabe_perimeter'].includes(cell.terrain);
+   });
+   if(!legalTiles)continue;
+   // Plan safe displacement for any living ship caught in the newly shifted island footprint
+   const displaced=living(s).filter(f=>!f.static&&nextKeys.has(key(f.position)));
+   const reserved=new Set<string>(living(s).filter(f=>!displaced.includes(f)).map(f=>key(f.position)));
+   const escapes=new Map<string,Hex>();
+   let allSafe=true;
+   for(const ship of displaced){
+    const candidates=[add(ship.position,dir),...neighbors(ship.position)];
+    const safe=candidates.find(c=>{
+     const ck=key(c);if(nextKeys.has(ck)||reserved.has(ck))return false;
+     const cell=byKey.get(ck);if(!cell)return false;
+     if(['volcanic_island','reef','coastal_battery'].includes(cell.terrain)&&!clusterKeys.has(ck))return false;
+     if(cell.terrain==='narrow_channel'&&ship.archetype==='line')return false;
+     return true;
+    });
+    if(!safe){allSafe=false;break;}
+    escapes.set(ship.id,safe);reserved.add(key(safe));
+   }
+   if(!allSafe)continue;
+   // Commit atomic cluster shift + safe ship displacement
+   for(const h of cluster){if(!nextKeys.has(key(h))){const c=byKey.get(key(h));if(c)c.terrain='open_sea';}}
+   for(const h of nextHexes){const c=byKey.get(key(h));if(c)c.terrain='volcanic_island';}
+   for(const ship of displaced){
+    const esc=escapes.get(ship.id)!;
+    ship.position=esc;
+    const d=damage(s,ship,6);
+    log(s,`Tectonic island surge pushes ${ship.name} clear (${d.shield} shields / ${d.hull} hull scrape).`,'story');
+   }
+   shifted++;movedNotes.push(compass[dirIdx]);break;
+  }
+ }
+ if(shifted>0){
+  log(s,`Shattered Teeth tremor: ${shifted} volcanic ${shifted===1?'island shifts':'islands shift'} (${movedNotes.join(', ')}).${reason?` ${reason}`:''}`,'story');
+  evaluate(s);
+ }
+ return shifted;
+}
 function evaluate(s:GameState,endRound=false){const obj=(id:string)=>s.objectives.find(o=>o.id===id)!;const batteries=s.formations.filter(f=>f.static);obj('battery').complete ||= batteries.some(f=>f.hull===0||has(f,'disabled'));obj('command').complete ||= s.formations.some(f=>f.archetype==='command'&&(f.hull===0||has(f,'disabled')));const approach=living(s,'kryn').some(f=>f.isAssaultCapable&&terrainAt(s,f.position)==='astrolabe_perimeter');if(approach){obj('escort').complete=true;obj('escort').progress=1;}
  const open=s.routeOpenRounds>0||s.defenseCharges===0||batteries.every(f=>f.hull===0||has(f,'disabled'));
  if(endRound){if(open)obj('corridor').progress++;else obj('corridor').progress=0;if(obj('corridor').progress>=2)obj('corridor').complete=true;}
@@ -39,6 +103,7 @@ function evaluate(s:GameState,endRound=false){const obj=(id:string)=>s.objective
 function roundEnd(s:GameState){for(const f of living(s)){if(has(f,'burning'))damage(s,f,8);if(terrainAt(s,f.position)==='arcane_storm')damage(s,f,6);}evaluate(s,true);if(s.outcome)return;
  for(const f of s.formations){f.statusEffects=f.statusEffects.map(e=>({...e,rounds:e.rounds-1})).filter(e=>e.rounds>0);f.activatedThisRound=false;f.ap=0;}
  s.routeOpenRounds=Math.max(0,s.routeOpenRounds-1);s.revealRounds=Math.max(0,s.revealRounds-1);s.round++;
+ if(s.settings.shiftingIslands){shiftIslands(s);if(s.outcome)return;}
  if(s.round===3){const storms=s.terrain.filter(t=>t.terrain==='arcane_storm');for(const storm of storms){const next=add(storm.hex,directions[die(s,6)-1]);const cell=s.terrain.find(t=>equal(t.hex,next));if(cell?.terrain==='open_sea'){storm.terrain='open_sea';cell.terrain='arcane_storm';}}log(s,'Forecast storm drift resolved. Marked storm hexes deal 6 damage at round end.','story');}
  if(s.round===4){living(s,'kryn').forEach(f=>f.morale=Math.min(100,f.morale+5));log(s,'Ruhl technical insight: +5 Kryn morale.','story');}
  if(s.round===5){living(s).forEach(f=>status(f,'slowed',1));log(s,'Forecast adverse current: all formations slowed for this round.','story');}
@@ -50,7 +115,7 @@ function active(s:GameState,id:string,cost=1){const f=s.formations.find(f=>f.id=
 function apply(s:GameState,c:Command){if(c.type==='RESOLVE_OPERATION'&&s.appliedOperationResolutionIds.includes(c.resolutionId))throw Error('This operation resolution was already applied.');if(s.phase==='encounter_paused'&&c.type!=='RESOLVE_OPERATION')throw Error('Resolve the Foundry encounter first; tactical clock is frozen.');if(s.paused&&c.type!=='TOGGLE_PAUSE')throw Error('Resume the battle first.');
  switch(c.type){
  case 'SET_CAMPAIGN':if(s.phase!=='campaign_setup')throw Error('Use an audited DM override after setup.');Object.assign(s.campaign,c.patch);break;
- case 'SET_SETTINGS':if(!['campaign_setup','war_council'].includes(s.phase)&&Object.keys(c.patch).some(k=>!['fog','showIntent'].includes(k)))throw Error('Difficulty, pacing and budget lock at deployment.');Object.assign(s.settings,c.patch);if(c.patch.operationBudget!==undefined)s.specialOperationsRemaining=c.patch.operationBudget;break;
+ case 'SET_SETTINGS':if(!['campaign_setup','war_council'].includes(s.phase)&&Object.keys(c.patch).some(k=>!['fog','showIntent','shiftingIslands'].includes(k)))throw Error('Difficulty, pacing and budget lock at deployment.');Object.assign(s.settings,c.patch);if(c.patch.operationBudget!==undefined)s.specialOperationsRemaining=c.patch.operationBudget;break;
  case 'ADVANCE_PHASE':if(s.phase!=='campaign_setup')throw Error('Invalid phase transition.');s.phase='war_council';break;
  case 'SELECT_PREPARATIONS':if(s.phase!=='war_council')throw Error('Preparations only during war council.');if(c.selections.length>3||new Set(c.selections).size!==c.selections.length||c.selections.some(p=>!PREPARATIONS[p]))throw Error('Select up to three distinct preparations.');s.preparations=c.selections;break;
  case 'CONFIRM_WAR_COUNCIL':if(s.phase!=='war_council'||s.preparations.length!==3)throw Error('Choose exactly three preparations.');setup(s);s.phase='deployment';break;
@@ -69,6 +134,7 @@ function apply(s:GameState,c:Command){if(c.type==='RESOLVE_OPERATION'&&s.applied
  case 'LAUNCH_OPERATION':{const reason=operationReason(s,c.operationId);if(reason)throw Error(reason);if(c.operationId==='custom'&&(!c.custom?.title.trim()||!c.custom.description.trim()||!c.custom.tokens.length||c.custom.tokens.length>2||new Set(c.custom.tokens).size!==c.custom.tokens.length||c.custom.tokens.some(t=>!EFFECTS.includes(t))))throw Error('Custom operation requires a title, description and 1–2 distinct allowed effects.');s.pendingEncounter=makeEncounter(s,c.operationId,c.custom);s.specialOperationsRemaining--;s.phase='encounter_paused';log(s,`Foundry pause: ${s.pendingEncounter.title}. Naval time frozen.`,'operation');break;}
  case 'RESOLVE_OPERATION':{const e=s.pendingEncounter;if(s.phase!=='encounter_paused'||!e||c.resolutionId!==e.operationId)throw Error('Resolution must match the pending operation ID.');for(const effect of e.outcomeEffects[c.outcome]){const n=effect.amount;if(effect.token==='coastal_defense_disabled'){const target=s.formations.find(f=>f.id===e.targetFormationId&&f.static)??living(s).find(f=>f.static);if(target)status(target,'disabled',n);}if(effect.token==='enemy_command_disrupted'){living(s,'concordance').filter(f=>f.archetype==='command').forEach(f=>status(f,'disabled',n));s.reservesRound+=n;}if(effect.token==='insertion_route_opened'){s.routeOpenRounds=Math.max(s.routeOpenRounds,n);s.defenseCharges=Math.max(0,s.defenseCharges-n);}if(effect.token==='enemy_intelligence_revealed')s.revealRounds=Math.max(s.revealRounds,n);if(effect.token==='enemy_shields_reduced'){living(s,'concordance').forEach(f=>f.shields=Math.max(0,f.shields-n*10));s.revealRounds=Math.max(s.revealRounds,n);}if(effect.token==='friendly_reinforcement')living(s,'kryn').forEach(f=>f.hull=Math.min(f.maxHull,f.hull+n*10));if(effect.token==='friendly_morale_restored')living(s,'kryn').forEach(f=>{f.morale=Math.min(100,f.morale+n*10);f.hull=Math.min(f.maxHull,f.hull+n*5);});}if(c.outcome==='failure'){const target=living(s,'kryn')[0];if(target)target.hull=Math.max(0,target.hull-10);}s.operations.push({id:e.operationId,type:e.operationType,outcome:c.outcome,notes:c.notes??''});s.appliedOperationResolutionIds.push(c.resolutionId);s.phase=e.priorPhase;s.pendingEncounter=null;log(s,`${e.title}: ${c.outcome}. ${c.notes??''}`,'operation');evaluate(s);break;}
  case 'DM_OVERRIDE':{const o=c.change;if(!o.reason.trim())throw Error('A short reason is mandatory for every override.');if(o.formationId){const f=s.formations.find(f=>f.id===o.formationId);if(!f)throw Error('Unknown formation.');if(o.hull!==undefined)f.hull=Math.max(0,Math.min(f.maxHull,o.hull));if(o.shields!==undefined)f.shields=Math.max(0,Math.min(f.maxShields,o.shields));if(o.morale!==undefined)f.morale=Math.max(0,Math.min(100,o.morale));if(o.position){if(!passable(s,f,o.position))throw Error('Override destination must be legal and unoccupied.');f.position=o.position;}if(o.status)status(f,o.status.kind,o.status.rounds);if(o.removeStatus)f.statusEffects=f.statusEffects.filter(x=>x.kind!==o.removeStatus);}if(o.campaign)Object.assign(s.campaign,o.campaign);if(o.objectiveId){const obj=s.objectives.find(x=>x.id===o.objectiveId);if(!obj)throw Error('Unknown objective.');obj.complete=true;obj.progress=obj.required;if(obj.id==='corridor'){s.defenseCharges=0;s.routeOpenRounds=99;}}if(o.outcome){s.outcome=o.outcome;s.phase='outcome';s.activeFormationId=null;}log(s,`DM OVERRIDE: ${o.reason} | ${JSON.stringify(o)}`,'override');break;}
+ case 'SHIFT_ISLANDS':{if(!s.phase.startsWith('battle_')&&s.phase!=='deployment')throw Error('Islands can only shift during deployment or battle.');const count=shiftIslands(s,c.reason);if(count===0)throw Error('No volcanic islands could safely shift this turn.');break;}
  case 'TOGGLE_PAUSE':if(!s.phase.startsWith('battle_'))throw Error('Pause is available during battle.');s.paused=!s.paused;break;
  case 'WITHDRAW':if(!s.phase.startsWith('battle_'))throw Error('Withdraw during battle.');s.outcome=s.objectives.find(o=>o.id==='escort')?.complete?'partial_victory':'withdrawal';s.phase='outcome';log(s,'DM ordered withdrawal.','story');break;
  }

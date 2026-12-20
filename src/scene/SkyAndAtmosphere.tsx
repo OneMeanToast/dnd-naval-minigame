@@ -47,28 +47,33 @@ const SKY_FRAG = /* glsl */ `
   void main() {
     vec3 d = normalize(vDir);
     float h = clamp(d.y, 0.0, 1.0);
+    vec3 dirXZ = normalize(vec3(d.x, 0.0, d.z) + vec3(1e-5, 0.0, 0.0));
 
-    // Deep atmospheric Shattered Teeth twilight sky matching battlemap ocean horizon
+    // Exact directional twilight horizon matching OceanShader.tsx so sea melts into sky with zero seam
     vec3 horizonBase = vec3(0.028, 0.058, 0.095);
     vec3 midSky = vec3(0.036, 0.044, 0.096);
     vec3 zenith = vec3(0.012, 0.016, 0.038);
     vec3 col = mix(horizonBase, midSky, smoothstep(0.0, 0.34, h));
     col = mix(col, zenith, smoothstep(0.26, 0.85, h));
 
-    // Western warm golden-amber sunset break
-    float westAlign = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(-0.92, 0.0, -0.35))), 0.0);
-    float sunsetBand = pow(westAlign, 3.0) * exp(-h * 5.2);
-    col += vec3(0.75, 0.36, 0.16) * sunsetBand * 0.9;
-    col += vec3(1.05, 0.72, 0.38) * pow(westAlign, 10.0) * exp(-h * 9.0) * 0.7;
+    // Western warm golden-amber sunset break (matches OceanShader exactly at h = 0)
+    float westAlign = max(dot(dirXZ, normalize(vec3(-0.92, 0.0, -0.35))), 0.0);
+    float sunsetBand = pow(westAlign, 3.0) * exp(-h * 4.8);
+    col += vec3(0.75, 0.36, 0.16) * sunsetBand * 0.82;
+    col += vec3(1.05, 0.72, 0.38) * pow(westAlign, 10.0) * exp(-h * 8.5) * 0.56;
 
-    // Eastern Meridian Astrolabe amethyst twilight glow
-    float eastAlign = max(dot(normalize(vec3(d.x, 0.0, d.z)), normalize(vec3(0.96, 0.0, 0.12))), 0.0);
-    float arcaneGlow = pow(eastAlign, 2.4) * exp(-h * 3.5);
-    col += vec3(0.36, 0.16, 0.62) * arcaneGlow * 0.85;
+    // Eastern Meridian Astrolabe amethyst twilight glow (matches OceanShader exactly at h = 0)
+    float eastAlign = max(dot(dirXZ, normalize(vec3(0.96, 0.0, 0.12))), 0.0);
+    float arcaneGlow = pow(eastAlign, 2.4) * exp(-h * 3.4);
+    col += vec3(0.36, 0.16, 0.62) * arcaneGlow * 0.82;
 
-    // Layered brooding storm clouds
-    if (d.y > 0.005) {
-      vec2 cloudUV = d.xz / (d.y + 0.22) * 1.4;
+    // Silky sea-mist atmospheric veil hugging the exact horizon line (d.y around 0)
+    float mistSeam = exp(-abs(d.y) * 14.0);
+    col += vec3(0.018, 0.032, 0.048) * mistSeam;
+
+    // Layered brooding storm clouds rising above the misty horizon
+    if (d.y > 0.01) {
+      vec2 cloudUV = d.xz / (d.y + 0.24) * 1.4;
       float c1 = fbm(cloudUV + vec2(uTime * 0.008, uTime * 0.004));
       float c2 = fbm(cloudUV * 2.2 - vec2(uTime * 0.013, -uTime * 0.006));
       float cloudDensity = c1 * 0.65 + c2 * 0.35;
@@ -81,7 +86,7 @@ const SKY_FRAG = /* glsl */ `
       vec3 cloudCol = mix(darkCloud, litCloud, clamp(sunsetBand * 1.3 + arcaneGlow * 1.2, 0.0, 1.0));
       cloudCol += rimCol * rim * (sunsetBand * 0.75 + arcaneGlow * 0.58 + 0.1);
 
-      col = mix(col, cloudCol, clouds * smoothstep(0.01, 0.2, h) * 0.82);
+      col = mix(col, cloudCol, clouds * smoothstep(0.025, 0.22, h) * 0.82);
 
       // Subtle nocturnal starfield above the cloud deck
       float starNoise = hash(floor(d.xz * 280.0 / (d.y + 0.14)));
@@ -89,7 +94,7 @@ const SKY_FRAG = /* glsl */ `
       col += vec3(0.88, 0.92, 1.0) * stars * 0.85;
     }
 
-    // Volcanic ash cloud tint on round 2
+    // Volcanic ash cloud tint on round 2 (matched with OceanShader)
     col = mix(col, vec3(0.12, 0.09, 0.11), uAshIntensity * 0.32);
 
     gl_FragColor = vec4(col, 1.0);
@@ -106,15 +111,15 @@ function AmbientEmbers({
   reduced: boolean;
 }) {
   const pointsRef = useRef<THREE.Points>(null);
-  const count = 180;
+  const count = 210;
 
   const { positions, colors } = useMemo(() => {
     const pos = new Float32Array(count * 3);
     const col = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
-      pos[i * 3] = center.x + (seeded01(i * 11 + 1) - 0.5) * 135;
-      pos[i * 3 + 1] = 1.6 + seeded01(i * 11 + 2) * 18;
-      pos[i * 3 + 2] = center.z + (seeded01(i * 11 + 3) - 0.5) * 105;
+      pos[i * 3] = center.x + (seeded01(i * 11 + 1) - 0.5) * 240;
+      pos[i * 3 + 1] = 1.6 + seeded01(i * 11 + 2) * 22;
+      pos[i * 3 + 2] = center.z + (seeded01(i * 11 + 3) - 0.5) * 165;
       const isArcane = seeded01(i * 11 + 4) > 0.5;
       if (isArcane) {
         col[i * 3] = 0.72;
@@ -138,9 +143,9 @@ function AmbientEmbers({
     for (let i = 0; i < count; i++) {
       arr[i * 3] += delta * windX;
       arr[i * 3 + 1] += delta * speedY * (0.5 + (i % 5) * 0.15);
-      if (arr[i * 3 + 1] > 20) {
+      if (arr[i * 3 + 1] > 24) {
         arr[i * 3 + 1] = 1.4;
-        arr[i * 3] = center.x + (seeded01(i * 19 + 7) - 0.5) * 135;
+        arr[i * 3] = center.x + (seeded01(i * 19 + 7) - 0.5) * 240;
       }
     }
     attr.needsUpdate = true;
@@ -156,7 +161,7 @@ function AmbientEmbers({
       </bufferGeometry>
       <pointsMaterial
         map={glowSprite}
-        size={ashStorm ? 0.45 : 0.28}
+        size={ashStorm ? 0.48 : 0.3}
         vertexColors
         transparent
         opacity={ashStorm ? 0.72 : 0.44}
@@ -201,8 +206,9 @@ export function SkyAndAtmosphere({
 
   return (
     <>
-      <mesh position={[center.x, 0, center.z]} scale={380}>
-        <sphereGeometry args={[1, 36, 24]} />
+      {/* Enlarged 1050-radius twilight sky dome enclosing the entire 1900x1900 seamless sea */}
+      <mesh position={[center.x, 0, center.z]} scale={1050}>
+        <sphereGeometry args={[1, 40, 28]} />
         <shaderMaterial
           ref={skyMat}
           vertexShader={SKY_VERT}
