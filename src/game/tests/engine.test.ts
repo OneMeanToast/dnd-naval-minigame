@@ -5,6 +5,7 @@ import {
   arcContains,
   directions,
   distance,
+  equal,
   fromOffset,
   fromWorld,
   key,
@@ -12,12 +13,15 @@ import {
   neighbors,
   ring,
   rotate,
+  toOffset,
   world,
 } from '../hex';
 import {
   applyCommand,
   chart,
   damage,
+  eligible,
+  FULL_SAIL,
   has,
   los,
   moveAllowance,
@@ -26,9 +30,11 @@ import {
   reachable,
   targetReason,
   terrainAt,
+  turnOrder,
+  tileAt,
   visible,
 } from '../engine';
-import { Command, GameState } from '../types';
+import { Command, GameState, Hex, Terrain } from '../types';
 import { crewDC } from '../crew';
 import { SITES } from '../sites';
 import { parseSave, replay, serialize, outcomeReport } from '../persistence';
@@ -48,11 +54,17 @@ function deployed() {
   });
   return command(s, { type: 'CONFIRM_WAR_COUNCIL' });
 }
+/** Fleets take turns here, so a test can pick which ship acts. Initiative has its own tests. */
 function battle() {
-  return command(deployed(), { type: 'START_BATTLE' });
+  const s = command(deployed(), { type: 'SET_SETTINGS', patch: { turnOrder: 'sides' } });
+  return command(s, { type: 'START_BATTLE' });
+}
+/** Sets a hex directly, for staging. The chart is shared between states, so swap the tile. */
+function paint(s: GameState, h: Hex, terrain: Terrain) {
+  s.terrain = s.terrain.map((t) => (equal(t.hex, h) ? { ...t, terrain } : t));
 }
 function active() {
-  return command(battle(), { type: 'ACTIVATE', formationId: 'k-1' });
+  return command(battle(), { type: 'ACTIVATE', formationId: 'k-line-1' });
 }
 describe('hex geometry', () => {
   it('distance, six neighbors, rings and conversion', () => {
@@ -87,8 +99,9 @@ describe('hex geometry', () => {
 describe('commands and combat', () => {
   it('rejects island movement atomically without AP loss', () => {
     const s = active();
-    s.formations[0].position = { q: 3, r: 2 };
-    const r = applyCommand(s, { type: 'MOVE', formationId: 'k-1', path: [{ q: 4, r: 2 }] });
+    const ahead = add(s.formations[0].position, directions[0]);
+    paint(s, ahead, 'volcanic_island');
+    const r = applyCommand(s, { type: 'MOVE', formationId: 'k-line-1', path: [ahead] });
     expect(r.error).toMatch(/blocked/);
     expect(r.state).toBe(s);
     expect(s.formations[0].ap).toBe(2);
@@ -98,7 +111,8 @@ describe('commands and combat', () => {
       f = s.formations[0];
     const ahead = add(f.position, directions[0]);
     const astern = add(f.position, directions[3]);
-    s.terrain.find((t) => key(t.hex) === key(ahead))!.terrain = 'rough_sea';
+    paint(s, ahead, 'rough_sea');
+    paint(s, astern, 'open_sea');
     expect(moveCost(s, f, ahead)).toBe(2);
     expect(moveCost(s, f, astern)).toBe(2);
   });
@@ -112,15 +126,20 @@ describe('commands and combat', () => {
   });
   it('islands block line of sight', () => {
     const s = battle();
-    expect(los(s, { q: 3, r: 2 }, { q: 5, r: 2 })).toBe(false);
+    const a = s.formations[0].position;
+    const [b, c] = [1, 2].map((n) => ({ q: a.q + n, r: a.r }));
+    paint(s, b, 'reef');
+    expect(los(s, a, c)).toBe(true);
+    paint(s, b, 'volcanic_island');
+    expect(los(s, a, c)).toBe(false);
   });
   it('invalid fire consumes neither AP nor RNG', () => {
     const s = active();
     const r = applyCommand(s, {
       type: 'FIRE',
-      formationId: 'k-1',
+      formationId: 'k-line-1',
       weaponId: 'port',
-      targetId: 'c-3',
+      targetId: 'c-command-1',
     });
     expect(r.error).toBeTruthy();
     expect(r.state).toBe(s);
@@ -139,7 +158,7 @@ describe('commands and combat', () => {
     let s = active();
     const a = s.formations[0],
       b = s.formations[3];
-    b.position = { q: 2, r: 3 };
+    b.position = add(a.position, directions[0]);
     s = command(s, { type: 'FIRE', formationId: a.id, weaponId: 'bow', targetId: b.id });
     expect(s.formations[0].ap).toBe(1);
     expect(s.eventLog.at(-1)?.message).toMatch(/d20/);
@@ -151,7 +170,9 @@ describe('commands and combat', () => {
     let s = active();
     s = command(s, { type: 'END_ACTIVATION' });
     s.phase = 'battle_kryn_activation';
-    expect(applyCommand(s, { type: 'ACTIVATE', formationId: 'k-1' }).error).toMatch(/eligible/);
+    expect(applyCommand(s, { type: 'ACTIVATE', formationId: 'k-line-1' }).error).toMatch(
+      /eligible/,
+    );
   });
   it('status durations expire at round end and cooldowns at activation boundaries', () => {
     let s = active();
@@ -166,7 +187,7 @@ describe('commands and combat', () => {
     }
     expect(s.round).toBe(2);
     expect(has(s.formations[0], 'slowed')).toBe(false);
-    s = command(s, { type: 'ACTIVATE', formationId: 'k-1' });
+    s = command(s, { type: 'ACTIVATE', formationId: 'k-line-1' });
     expect(s.formations[0].cooldowns.aether_lance).toBe(1);
   });
   it('AI cannot target unseen formations', () => {
@@ -176,8 +197,8 @@ describe('commands and combat', () => {
       b = s.formations[0];
     s.formations
       .filter((f) => f.faction === 'concordance')
-      .forEach((f) => (f.position = { q: 9, r: 9 }));
-    b.position = { q: 0, r: 0 };
+      .forEach((f) => (f.position = fromOffset(30, 12)));
+    b.position = fromOffset(1, 1);
     expect(visible(s, b, 'concordance')).toBe(false);
     expect(targetReason(s, a, b, a.weapons[0])).toMatch(/detected/);
   });
@@ -210,7 +231,7 @@ describe('council, narrative and operation bridge', () => {
       selections: ['covert_infiltration', 'aeorian_exploitation', 'reinforcement'],
     });
     t = command(t, { type: 'CONFIRM_WAR_COUNCIL' });
-    expect(t.deploymentZones.some((h) => h.q === 4)).toBe(true);
+    expect(Math.max(...t.deploymentZones.map((h) => toOffset(h).col))).toBe(8);
     expect(t.formations[0].abilityCharges.disruption_pulse).toBe(1);
   });
   it('all campaign axes have transparent effects', () => {
@@ -263,7 +284,7 @@ describe('council, narrative and operation bridge', () => {
     for (const c of [
       { type: 'END_ACTIVATION' },
       { type: 'TOGGLE_PAUSE' },
-      { type: 'DM_OVERRIDE', change: { reason: 'test', hull: 0, formationId: 'k-1' } },
+      { type: 'DM_OVERRIDE', change: { reason: 'test', hull: 0, formationId: 'k-line-1' } },
     ] as Command[])
       expect(applyCommand(s, c).error).toBeTruthy();
     expect(recommend(s)).toBe(null);
@@ -281,7 +302,7 @@ describe('council, narrative and operation bridge', () => {
     s = command(s, { type: 'RESOLVE_OPERATION', resolutionId: id, outcome: 'success' });
     expect(s.routeOpenRounds).toBe(3);
     expect(s.phase).toBe('battle_kryn_activation');
-    expect(s.activeFormationId).toBe('k-1');
+    expect(s.activeFormationId).toBe('k-line-1');
     expect(
       applyCommand(s, { type: 'RESOLVE_OPERATION', resolutionId: id, outcome: 'success' }).error,
     ).toMatch(/already/);
@@ -311,7 +332,7 @@ describe('persistence, replay and outcomes', () => {
   });
   it('rejects corrupt, incompatible and manipulated saves', () => {
     expect(() => parseSave('no')).toThrow(/JSON/);
-    expect(() => parseSave('{"schemaVersion":2}')).toThrow(/Unsupported/);
+    expect(() => parseSave('{"schemaVersion":3}')).toThrow(/Unsupported/);
     const s = active();
     s.formations[0].hull = 1;
     expect(() => parseSave(serialize(s))).toThrow(/history/);
@@ -319,12 +340,14 @@ describe('persistence, replay and outcomes', () => {
   it('DM interventions require a reason and export their audit', () => {
     const s = active();
     expect(
-      applyCommand(s, { type: 'DM_OVERRIDE', change: { reason: ' ', hull: 1, formationId: 'k-1' } })
-        .error,
+      applyCommand(s, {
+        type: 'DM_OVERRIDE',
+        change: { reason: ' ', hull: 1, formationId: 'k-line-1' },
+      }).error,
     ).toBeTruthy();
     const n = command(s, {
       type: 'DM_OVERRIDE',
-      change: { reason: 'Foundry damage', hull: 50, formationId: 'k-1' },
+      change: { reason: 'Foundry damage', hull: 50, formationId: 'k-line-1' },
     });
     expect(outcomeReport(n).audit).toHaveLength(1);
   });
@@ -352,7 +375,7 @@ describe('persistence, replay and outcomes', () => {
     for (const held of [false, true]) {
       let s = active();
       const t = s.formations.find((f) => f.isAssaultCapable)!;
-      t.position = fromOffset(13, 5);
+      t.position = s.terrain.find((x) => x.terrain === 'astrolabe_perimeter')!.hex;
       s.defenseCharges = 0;
       s.objectives.find((o) => o.id === 'corridor')!.complete = held;
       s = command(s, { type: 'END_ACTIVATION' });
@@ -397,14 +420,14 @@ describe('campaign chart and shifting islands', () => {
     s = command(s, { type: 'START_BATTLE' });
     // Place a ship right next to a volcanic island to test safe surge displacement
     const islandTile = s.terrain.find(
-      (t) => t.terrain === 'volcanic_island' && t.hex.q >= 10 && t.hex.q <= 30,
+      (t) => t.terrain === 'volcanic_island' && toOffset(t.hex).col >= 14,
     )!;
     const openAdj = neighbors(islandTile.hex).find(
       (h) => s.terrain.find((t) => key(t.hex) === key(h))?.terrain === 'open_sea',
     )!;
     s = command(s, {
       type: 'DM_OVERRIDE',
-      change: { reason: 'Stage near island', formationId: 'k-4', position: openAdj },
+      change: { reason: 'Stage near island', formationId: 'k-ward-1', position: openAdj },
     });
     const beforeIslands = s.terrain
       .filter((t) => t.terrain === 'volcanic_island')
@@ -434,14 +457,22 @@ describe('sailing, exploration and crew', () => {
     let s = active();
     const from = s.formations[0].position;
     const step = add(from, directions[0]);
-    s = command(s, { type: 'MOVE', formationId: 'k-1', path: [step, add(step, directions[1])] });
+    s = command(s, {
+      type: 'MOVE',
+      formationId: 'k-line-1',
+      path: [step, add(step, directions[1])],
+    });
     expect(s.formations[0].facing).toBe(1);
   });
   it('a fair wind lengthens Kryn moves, a headwind costs more, and Concordance engines ignore both', () => {
     const s = active();
     const kryn = s.formations[0];
-    const enemy = s.formations.find((f) => f.id === 'c-1')!;
+    const enemy = s.formations.find((f) => f.id === 'c-line-1')!;
     s.wind = kryn.facing;
+    expect(moveAllowance(s, kryn)).toBe(kryn.speed + 1 + FULL_SAIL);
+    // An enemy in sight means shortening sail
+    enemy.position = add(kryn.position, { q: 3, r: 0 });
+    s.revealRounds = 9;
     expect(moveAllowance(s, kryn)).toBe(kryn.speed + 1);
     s.wind = (kryn.facing + 3) % 6;
     expect(moveAllowance(s, kryn)).toBe(kryn.speed);
@@ -449,19 +480,22 @@ describe('sailing, exploration and crew', () => {
     s.wind = enemy.facing;
     expect(moveAllowance(s, enemy)).toBe(enemy.speed);
     s.wind = (enemy.facing + 3) % 6;
+    paint(s, add(enemy.position, directions[enemy.facing]), 'open_sea');
     expect(moveCost(s, enemy, add(enemy.position, directions[enemy.facing]))).toBe(1);
   });
   it('charts the sea as ships sail, never through islands, and never un-charts it', () => {
     const s = createGame('shattered', 7);
     expect(s.terrain.some((t) => t.charted)).toBe(false);
-    const west = fromOffset(18, 14);
-    chart(s, west, 10);
-    const at = (c: number, r: number) =>
-      s.terrain.find((t) => key(t.hex) === key(fromOffset(c, r)))!.charted;
-    expect(at(20, 14)).toBe(true);
-    expect(at(27, 14)).toBeFalsy();
+    const from = s.formations[0].position;
+    const [near, wall, beyond] = [1, 2, 4].map((n) => ({ q: from.q + n, r: from.r }));
+    paint(s, near, 'open_sea');
+    paint(s, wall, 'volcanic_island');
+    chart(s, from, 10);
+    expect(tileAt(s, near)!.charted).toBe(true);
+    expect(tileAt(s, wall)!.charted).toBe(true);
+    expect(tileAt(s, beyond)!.charted).toBeFalsy();
     const before = s.terrain.filter((t) => t.charted).length;
-    chart(s, fromOffset(27, 14), 5);
+    chart(s, beyond, 5);
     expect(s.terrain.filter((t) => t.charted).length).toBeGreaterThan(before);
   });
   it('discoveries need proximity, cost 1 AP, resolve once and honour the DC', () => {
@@ -470,7 +504,7 @@ describe('sailing, exploration and crew', () => {
     const dc = SITES.derelict.dc;
     const explore = (total: number): Command => ({
       type: 'EXPLORE_SITE',
-      formationId: 'k-1',
+      formationId: 'k-line-1',
       siteId: site.id,
       total,
     });
@@ -492,14 +526,14 @@ describe('sailing, exploration and crew', () => {
     const act = (total: number, natural?: number): Command => ({
       type: 'CREW_ACTION',
       station: 'captain',
-      formationId: 'k-1',
+      formationId: 'k-line-1',
       total,
       natural,
     });
     expect(command(s, act(dc - 1)).formations[0].ap).toBe(2);
     expect(command(s, act(dc + 9, 1)).formations[0].ap).toBe(2);
     expect(command(s, act(2, 20)).formations[0].ap).toBe(3);
-    expect(applyCommand(s, { ...act(20), formationId: 'k-2' } as Command).error).toMatch(
+    expect(applyCommand(s, { ...act(20), formationId: 'k-ward-1' } as Command).error).toMatch(
       /activating/,
     );
     s = command(s, act(dc));
@@ -510,21 +544,186 @@ describe('sailing, exploration and crew', () => {
     let s = active();
     const b = s.formations[3];
     b.position = add(s.formations[0].position, directions[0]);
-    s = command(s, { type: 'CREW_ACTION', station: 'gunner', formationId: 'k-1', total: 25 });
+    s = command(s, { type: 'CREW_ACTION', station: 'gunner', formationId: 'k-line-1', total: 25 });
     expect(has(s.formations[0], 'aimed')).toBe(true);
-    s = command(s, { type: 'FIRE', formationId: 'k-1', weaponId: 'bow', targetId: b.id });
+    s = command(s, { type: 'FIRE', formationId: 'k-line-1', weaponId: 'bow', targetId: b.id });
     expect(has(s.formations[0], 'aimed')).toBe(false);
   });
   it('crew names, rolls and discoveries survive save and replay', () => {
     let s = active();
-    s = command(s, { type: 'SET_CREW', station: 'helm', name: 'Test Pilot' });
+    s = command(s, { type: 'SET_PLAYER', slot: 1, patch: { name: 'Test Pilot', station: 'helm' } });
     s = command(s, {
       type: 'CREW_ACTION',
       station: 'helm',
-      formationId: 'k-1',
+      formationId: 'k-line-1',
       total: 18,
       natural: 12,
     });
+    expect(s.eventLog.at(-1)!.message).toMatch(/^Test Pilot aboard/);
     expect(parseSave(serialize(s))).toEqual(s);
+  });
+});
+
+describe('fleets', () => {
+  it('either side can be resized before deployment, and keeps captains, names and legal berths', () => {
+    let s = createGame('shattered', 11);
+    s = command(s, { type: 'ASSIGN', formationId: 'k-ward-2', slot: 3 });
+    s = command(s, {
+      type: 'SET_FLEET',
+      faction: 'kryn',
+      fleet: { transport: 3, line: 9, ward: 6, interceptor: 12 },
+    });
+    s = command(s, {
+      type: 'SET_FLEET',
+      faction: 'concordance',
+      fleet: { command: 2, line: 8, interdictor: 4, hunter: 8, battery: 8 },
+    });
+    expect(s.formations).toHaveLength(60);
+    expect(new Set(s.formations.map((f) => key(f.position))).size).toBe(60);
+    expect(new Set(s.formations.map((f) => f.name)).size).toBe(60);
+    for (const f of s.formations)
+      expect(
+        f.static ? terrainAt(s, f.position) === 'coastal_battery' : passable(s, f, f.position),
+        f.id,
+      ).toBe(true);
+    expect(s.formations.find((f) => f.id === 'k-ward-2')!.captain).toBe(3);
+    expect(parseSave(serialize(s))).toEqual(s);
+  });
+  it('refuses a fleet that could not win, or that is too large', () => {
+    const s = createGame();
+    const set = (faction: 'kryn' | 'concordance', fleet: Record<string, number>) =>
+      applyCommand(s, { type: 'SET_FLEET', faction, fleet }).error;
+    expect(set('kryn', { line: 4 })).toMatch(/transport/);
+    expect(set('concordance', {})).toMatch(/at least one/);
+    expect(set('kryn', { transport: 1, line: 13 })).toMatch(/up to 12/);
+    expect(set('kryn', { transport: 7, line: 12, ward: 12 })).toMatch(/up to 30/);
+  });
+  it('a fleet without batteries or a flagship drops those objectives and still plays', () => {
+    let s = createGame();
+    s = command(s, { type: 'SET_FLEET', faction: 'concordance', fleet: { hunter: 2 } });
+    expect(s.objectives.map((o) => o.id)).toEqual(['corridor', 'escort']);
+    s = command(s, { type: 'ADVANCE_PHASE' });
+    s = command(s, {
+      type: 'SELECT_PREPARATIONS',
+      selections: ['reinforcement', 'arcane_sabotage', 'intelligence'],
+    });
+    s = command(s, { type: 'CONFIRM_WAR_COUNCIL' });
+    s = command(s, { type: 'START_BATTLE' });
+    for (let i = 0; i < 60 && s.phase !== 'outcome'; i++) s = command(s, recommend(s)!.command);
+  });
+  it('the DM can reinforce either side mid-battle; newcomers act from the next round', () => {
+    let s = battle();
+    s = command(s, { type: 'REINFORCE', faction: 'kryn', archetype: 'interceptor' });
+    const at = fromOffset(12, 1);
+    paint(s, at, 'open_sea');
+    s = command(s, { type: 'REINFORCE', faction: 'concordance', archetype: 'line', at });
+    const [k, c] = s.formations.slice(-2);
+    expect([k.id, c.id]).toEqual(['k-interceptor-1', 'c-line-2']);
+    expect(c.position).toEqual(at);
+    expect(k.activatedThisRound && c.activatedThisRound).toBe(true);
+    expect(s.eventLog.at(-1)!.kind).toBe('override');
+    expect(
+      applyCommand(s, { type: 'REINFORCE', faction: 'kryn', archetype: 'battery' }).error,
+    ).toBeTruthy();
+  });
+});
+
+describe('players and initiative', () => {
+  /** Eight players, each with a ship, in a nine-ship fleet. */
+  function crewed() {
+    let s = createGame('shattered', 21);
+    const ships = s.formations.filter((f) => f.faction === 'kryn' && !f.isAssaultCapable);
+    ships.forEach((f, i) => {
+      s = command(s, { type: 'SET_PLAYER', slot: i + 1, patch: { name: `P${i + 1}`, bonus: i } });
+      s = command(s, { type: 'ASSIGN', formationId: f.id, slot: i + 1 });
+    });
+    s = command(s, { type: 'ADVANCE_PHASE' });
+    s = command(s, {
+      type: 'SELECT_PREPARATIONS',
+      selections: ['reinforcement', 'arcane_sabotage', 'intelligence'],
+    });
+    s = command(s, { type: 'CONFIRM_WAR_COUNCIL' });
+    return command(s, { type: 'START_BATTLE' });
+  }
+  it('eight captains and the enemy act in one order, once each, highest count first', () => {
+    let s = crewed();
+    expect(new Set(s.formations.map((f) => f.captain).filter(Boolean)).size).toBe(8);
+    const expected = turnOrder(s).map((f) => f.id);
+    const counts = turnOrder(s).map((f) => f.initiative);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+    const acted: string[] = [];
+    while (s.round === 1) {
+      const [next] = eligible(s);
+      acted.push(next.id);
+      expect(s.phase).toBe(`battle_${next.faction}_activation`);
+      const wrong = s.formations.find((f) => !eligible(s).includes(f))!;
+      if (wrong)
+        expect(applyCommand(s, { type: 'ACTIVATE', formationId: wrong.id }).error).toBeTruthy();
+      s = command(s, { type: 'ACTIVATE', formationId: next.id });
+      s = command(s, { type: 'END_ACTIVATION' });
+    }
+    expect(acted).toEqual(expected);
+    expect(turnOrder(s).map((f) => f.id)).toEqual(expected);
+    expect(parseSave(serialize(s))).toEqual(s);
+  });
+  it('a typed roll moves the player at once, and one roll covers all of their ships', () => {
+    let s = crewed();
+    s = command(s, { type: 'SET_INITIATIVE', slot: 5, total: 40 });
+    expect(eligible(s)[0].captain).toBe(5);
+    s = command(s, { type: 'ASSIGN', formationId: 'k-transport-1', slot: 5 });
+    expect(eligible(s)).toHaveLength(2);
+    s = command(s, { type: 'SET_INITIATIVE', slot: 5, total: -5 });
+    expect(
+      turnOrder(s)
+        .slice(-2)
+        .every((f) => f.captain === 5),
+    ).toBe(true);
+  });
+  it('waiting drops a ship behind the next one and no further', () => {
+    let s = crewed();
+    s = command(s, { type: 'SET_INITIATIVE', slot: 1, total: 50 });
+    s = command(s, { type: 'SET_INITIATIVE', slot: 2, total: 40 });
+    s = command(s, { type: 'SET_INITIATIVE', slot: 3, total: 39 });
+    const id = eligible(s)[0].id;
+    s = command(s, { type: 'WAIT', formationId: id });
+    expect(
+      turnOrder(s)
+        .map((f) => f.captain)
+        .slice(0, 3),
+    ).toEqual([2, 1, 3]);
+  });
+  it('losing the ship whose turn it is passes the turn on', () => {
+    let s = crewed();
+    const [first, second] = turnOrder(s);
+    s = command(s, {
+      type: 'DM_OVERRIDE',
+      change: { reason: 'Scuttled', formationId: first.id, hull: 0 },
+    });
+    expect(eligible(s)[0].id).toBe(second.id);
+    expect(s.phase).toBe(`battle_${second.faction}_activation`);
+  });
+  it('each crew station belongs to one player at a time', () => {
+    let s = createGame();
+    s = command(s, { type: 'SET_PLAYER', slot: 1, patch: { station: 'helm' } });
+    s = command(s, { type: 'SET_PLAYER', slot: 8, patch: { station: 'helm' } });
+    expect(s.players.filter((p) => p.station === 'helm').map((p) => p.slot)).toEqual([8]);
+    expect(
+      applyCommand(s, { type: 'SET_PLAYER', slot: 9, patch: { name: 'x' } }).error,
+    ).toBeTruthy();
+  });
+  it('an order never alters the chart of the state it came from', () => {
+    const s = crewed();
+    const before = s.terrain.map((t) => !!t.charted);
+    const id = eligible(s)[0].id;
+    let next = command(s, {
+      type: 'REINFORCE',
+      faction: 'kryn',
+      archetype: 'line',
+      at: fromOffset(14, 40),
+    });
+    next = command(next, { type: 'SHIFT_ISLANDS' });
+    expect(next.terrain).not.toBe(s.terrain);
+    expect(s.terrain.map((t) => !!t.charted)).toEqual(before);
+    expect(command(s, { type: 'ACTIVATE', formationId: id }).terrain).toBe(s.terrain);
   });
 });

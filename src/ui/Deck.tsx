@@ -1,7 +1,7 @@
 'use client';
 import { ABILITIES, AbilityId } from '@/game/abilities';
-import { crewDC, STATION_IDS, STATIONS } from '@/game/crew';
-import { fairWind, has, moveAllowance, siteInReach } from '@/game/engine';
+import { crewDC, crewName, STATION_IDS, STATIONS } from '@/game/crew';
+import { atFullSail, fairWind, has, moveAllowance, siteInReach } from '@/game/engine';
 import { bestShot, shotForecast } from '@/game/forecast';
 import { targetReason } from '@/game/engine';
 import { COMPASS } from '@/game/hex';
@@ -23,11 +23,13 @@ const STATUS: Record<StatusKind, string> = {
 };
 
 export function ShipCard({ f, s }: { f: Formation; s: GameState }) {
+  const captain = s.players.find((p) => p.slot === f.captain);
   return (
     <div className={`ship ${f.faction}`}>
       <h2>{f.name}</h2>
       <p>
-        {ROLE[f.archetype]}, {f.static ? 'fixed' : `heading ${COMPASS[f.facing]}`}
+        {captain ? `${captain.name || `Player ${captain.slot}`}, ` : ''}
+        {ROLE[f.archetype].toLowerCase()}, {f.static ? 'fixed' : `heading ${COMPASS[f.facing]}`}
       </p>
       <Meter value={f.hull} max={f.maxHull} kind="hull" label />
       <Meter value={f.shields} max={f.maxShields} kind="shield" label />
@@ -36,6 +38,7 @@ export function ShipCard({ f, s }: { f: Formation; s: GameState }) {
         {!f.static && (
           <span title={fairWind(s, f) ? 'Includes 1 for a fair wind' : undefined}>
             Moves <b>{moveAllowance(s, f)}</b>
+            {atFullSail(s, f) && ' full sail'}
           </span>
         )}
         <span>
@@ -71,6 +74,8 @@ export type DeckProps = {
   onSite: (site: Site) => void;
   onRaid: () => void;
   onEnd: () => void;
+  /** Present when this ship may still let the next one act first. */
+  onWait?: () => void;
 };
 
 export function Deck(p: DeckProps) {
@@ -186,6 +191,11 @@ export function Deck(p: DeckProps) {
             Investigate {SITES[site.kind].name.toLowerCase()}
           </button>
         )}
+        {p.onWait && (
+          <button onClick={p.onWait} title="Let the next ship in the order act first">
+            Wait
+          </button>
+        )}
         <button
           onClick={p.onRaid}
           title="Pause the naval battle and play out a boarding or sabotage scene at the table"
@@ -195,7 +205,7 @@ export function Deck(p: DeckProps) {
         </button>
       </div>
       <button className={`end ${spent && active ? 'primary' : ''}`} onClick={p.onEnd}>
-        {active ? 'End activation' : 'Hold position'}
+        {active ? 'End turn' : 'Hold position'}
         <kbd>Enter</kbd>
       </button>
     </section>
@@ -216,6 +226,7 @@ export function CrewBar({
       {STATION_IDS.map((id) => {
         const seat = s.crew.find((c) => c.station === id)!;
         const used = seat.usedRound >= s.round;
+        const player = s.players.find((p) => p.station === id);
         return (
           <button
             key={id}
@@ -225,11 +236,11 @@ export function CrewBar({
           >
             <Icon name={id} size={22} />
             <span>
-              <b>{seat.name || STATIONS[id].label}</b>
+              <b>{crewName(s, id)}</b>
               <small>
                 {used
                   ? 'Acted this round'
-                  : seat.name
+                  : player?.name
                     ? `${STATIONS[id].label}: ${STATIONS[id].action.toLowerCase()}`
                     : STATIONS[id].action}
               </small>

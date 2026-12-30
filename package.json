@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
-    "balance": "node --import tsx src/game/balance.ts"
+    "balance": "node --import tsx src/game/balance.mts"
   },
   "dependencies": {
     "@fontsource-variable/grenze-gotisch": "6.0.1",

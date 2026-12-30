@@ -144,50 +144,94 @@ function hull(
   y.add('timber', g, paint.wale);
 }
 
-/** Square sail bellied forward by the wind. */
-function sail(
+/**
+ * A tall battened sail that opens like a hand fan from the foot of its mast: ribs spread from one
+ * corner, the cloth bellies between them and the trailing edge is scalloped. `lead` fans open
+ * toward the bow, the rest toward the stern; `swing` is how far the wind has pushed it out.
+ */
+function fan(
   y: Yard,
-  w: number,
-  h: number,
-  at: V3,
-  belly = 0.28,
-  taper = 0.82,
-  color = '#ffffff',
+  x: number,
+  base: number,
+  height: number,
+  chord: number,
+  { swing = 0.5, lead = false, ribs = 6, color = '#ffffff', low = 0.16, high = 1.62 } = {},
 ) {
-  const g = new THREE.PlaneGeometry(w, h, 6, 5);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i) / (w / 2);
-    const v = p.getY(i) / h + 0.5;
-    const width = 1 - (1 - taper) * v;
-    const scoop = v < 0.01 ? 0.06 * (1 - u * u) : 0;
-    p.setXYZ(
-      i,
-      belly * (1 - u * u * 0.85) * Math.sin(Math.PI * (0.12 + v * 0.8)),
-      p.getY(i) + scoop * h,
-      u * (w / 2) * width,
+  const turn = new THREE.Matrix4()
+    .makeTranslation(x, base, 0)
+    .multiply(new THREE.Matrix4().makeRotationY(lead ? Math.PI + swing : swing));
+  const reach = (a: number) => {
+    const t = (a - low) / (high - low);
+    return chord + (height - chord) * Math.pow(t, 0.8);
+  };
+  const point = (a: number, r: number, slack: number) => {
+    const L = reach(a) * r * (1 - slack * 0.075 * r);
+    return new THREE.Vector3(
+      -Math.cos(a) * L,
+      Math.sin(a) * L,
+      Math.sin(Math.PI * Math.min(1, r * 0.86)) * chord * 0.2 + slack * 0.05 * r,
     );
-  }
-  g.computeVertexNormals();
-  y.add('cloth', g, color, at);
-  y.spar(w * taper + 0.12, 0.022, '#2b2130', [at[0], at[1] + h / 2, at[2]], [Math.PI / 2, 0, 0]);
-  y.spar(w + 0.1, 0.022, '#2b2130', [at[0], at[1] - h / 2, at[2]], [Math.PI / 2, 0, 0]);
-}
-/** Three-cornered sail between points, with a little fullness. */
-function jib(y: Yard, a: V3, b: V3, c: V3, belly = 0.12, color = '#e6dcff') {
-  const m: V3 = [
-    (a[0] + b[0] + c[0]) / 3,
-    (a[1] + b[1] + c[1]) / 3,
-    (a[2] + b[2] + c[2]) / 3 + belly,
-  ];
+  };
+  const across = ribs * 3;
+  const along = 5;
+  const position: number[] = [];
+  const uv: number[] = [];
+  const at = (i: number, j: number) => {
+    const a = low + ((high - low) * i) / across;
+    const p = point(a, 0.06 + (0.94 * j) / along, i % 3 ? 1 : 0);
+    uv.push((p.x + chord * 1.02) / (chord * 1.1), p.y / height);
+    position.push(...p.applyMatrix4(turn).toArray());
+  };
+  for (let i = 0; i < across; i++)
+    for (let j = 0; j < along; j++)
+      for (const [di, dj] of [
+        [0, 0],
+        [1, 0],
+        [1, 1],
+        [0, 0],
+        [1, 1],
+        [0, 1],
+      ])
+        at(i + di, j + dj);
   const g = new THREE.BufferGeometry();
-  g.setAttribute(
-    'position',
-    new THREE.Float32BufferAttribute([a, b, m, b, c, m, c, a, m].flat(), 3),
-  );
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(Array(18).fill(0.02), 2));
+  g.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   y.add('cloth', g, color);
+  for (let i = 0; i <= ribs; i++) {
+    const a = low + ((high - low) * i) / ribs;
+    const tip = point(a, 1.035, 0).applyMatrix4(turn);
+    const mid = point(a, 0.5, 0).applyMatrix4(turn);
+    const root = new THREE.Vector3(x, base, 0);
+    strut(y, root, mid, i === ribs ? 0.03 : 0.018, '#2b2130');
+    strut(y, mid, tip, i === ribs ? 0.026 : 0.014, '#2b2130');
+  }
 }
+/** A straight pole between two points. */
+function strut(y: Yard, a: THREE.Vector3, b: THREE.Vector3, radius: number, color: string) {
+  const d = b.clone().sub(a);
+  const g = new THREE.CylinderGeometry(radius * 0.8, radius, d.length(), 5);
+  g.applyQuaternion(
+    new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()),
+  );
+  const m = a.clone().add(b).multiplyScalar(0.5);
+  y.add('timber', g, color, [m.x, m.y, m.z]);
+}
+/** Stem and stern timbers that sweep up out of the hull and curl over. */
+function curl(y: Yard, x: number, base: number, size: number, toward: 1 | -1, color: string) {
+  const pts = [
+    [0, 0],
+    [0.34, 0.3],
+    [0.5, 0.72],
+    [0.4, 1.12],
+    [0.1, 1.28],
+    [-0.14, 1.1],
+    [-0.06, 0.92],
+  ].map(([dx, dy]) => new THREE.Vector3(x + dx * size * toward, base + dy * size, 0));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const at = curve.getPoints(12);
+  at.slice(1).forEach((p, i) => strut(y, at[i], p, size * (0.13 - i * 0.0075), color));
+}
+
 function pennant(y: Yard, at: V3, length: number, color: string) {
   const g = new THREE.BufferGeometry();
   g.setAttribute(
@@ -254,7 +298,6 @@ function guns(
 const KRYN = { side: '#2a2136', wale: '#7c5cc4', deck: '#8a6748', rail: '#b9aee0' };
 const TRANSPORT = { side: '#33263a', wale: '#d8a748', deck: '#9a7650', rail: '#f0d9a0' };
 const AEOR = { side: '#8a5a34', wale: '#e8b25a', deck: '#4a3730', rail: '#f4e3bd' };
-const TIMBER = '#4a3440';
 
 function sternCastle(y: Yard, x: number, w: number, base: number, trim: string, tiers = 2) {
   for (let i = 0; i < tiers; i++) {
@@ -278,139 +321,121 @@ function sternCastle(y: Yard, x: number, w: number, base: number, trim: string, 
   }
   y.lamp([x - 0.24, base + tiers * 0.2 + 0.14, 0], 0.085);
 }
-function mast(y: Yard, x: number, base: number, height: number) {
-  y.spar(height, 0.045, TIMBER, [x, base + height / 2, 0]);
-}
-const crescent = (y: Yard, at: V3, size: number, turn: V3 = [0, 0, 0]) =>
-  y.ring(
-    size,
-    size * 0.16,
-    '#e6dcff',
-    at,
-    [turn[0], turn[1], turn[2] + 0.6],
-    'timber',
-    Math.PI * 1.35,
-  );
-
 const recipes: Record<string, () => ShipModel> = {
   'kryn-line': () => {
     const y = new Yard();
     hull(
       y,
       [
-        [-1.3, 0.3, 0.66, 0.2],
-        [-0.9, 0.42, 0.52, 0.32],
-        [-0.2, 0.48, 0.42, 0.36],
-        [0.5, 0.43, 0.44, 0.34],
-        [1.0, 0.26, 0.54, 0.24],
-        [1.36, 0.03, 0.68, 0.04],
+        [-1.42, 0.16, 0.92, -0.34],
+        [-1.12, 0.32, 0.66, 0.1],
+        [-0.65, 0.43, 0.46, 0.3],
+        [0, 0.47, 0.38, 0.36],
+        [0.6, 0.4, 0.43, 0.32],
+        [1.08, 0.22, 0.6, 0.12],
+        [1.42, 0.03, 0.86, -0.4],
       ],
       KRYN,
     );
-    sternCastle(y, -1.02, 0.36, 0.52, KRYN.rail);
-    guns(y, -0.6, 0.72, 6, 0.24, 0.45, '#b9aee0');
-    for (const [x, h, w] of [
-      [-0.62, 1.55, 0.95],
-      [0.08, 2.05, 1.25],
-      [0.72, 1.6, 0.98],
-    ]) {
-      mast(y, x, 0.4, h);
-      sail(y, w, h * 0.4, [x + 0.04, 0.4 + h * 0.4, 0]);
-      sail(y, w * 0.78, h * 0.27, [x + 0.04, 0.4 + h * 0.77, 0], 0.2);
-    }
-    y.spar(0.8, 0.035, TIMBER, [1.62, 0.86, 0], [0, 0, -1.12]);
-    jib(y, [1.9, 1.0, 0], [0.8, 1.9, 0], [0.98, 0.74, 0]);
-    crescent(y, [1.4, 0.72, 0], 0.17);
-    pennant(y, [0.08, 2.46, 0], 0.6, '#a07bff');
-    return y.build(2.9, 2.5);
+    curl(y, -1.36, 0.78, 0.52, -1, KRYN.wale);
+    curl(y, 1.38, 0.74, 0.34, 1, KRYN.rail);
+    sternCastle(y, -0.98, 0.32, 0.56, KRYN.rail, 2);
+    guns(y, -0.6, 0.66, 6, 0.24, 0.45, '#b9aee0');
+    fan(y, -0.42, 0.44, 2.15, 1.05, { swing: 0.62 });
+    fan(y, 0.62, 0.42, 2.6, 1.15, { swing: 0.5, ribs: 7 });
+    fan(y, 0.7, 0.5, 1.5, 0.72, { swing: 0.42, lead: true, ribs: 4, color: '#d9ccff', high: 1.35 });
+    pennant(y, [0.62, 3.1, 0], 0.55, '#ffd98a');
+    return y.build(3.1, 3.1);
   },
   'kryn-interceptor': () => {
     const y = new Yard();
     hull(
       y,
       [
-        [-1.08, 0.15, 0.46, 0.12],
-        [-0.6, 0.27, 0.32, 0.22],
-        [0.1, 0.28, 0.28, 0.24],
-        [0.75, 0.15, 0.36, 0.16],
-        [1.28, 0.02, 0.52, 0.03],
+        [-1.2, 0.08, 0.7, -0.3],
+        [-0.8, 0.2, 0.42, 0.1],
+        [-0.2, 0.28, 0.28, 0.22],
+        [0.4, 0.24, 0.29, 0.22],
+        [0.95, 0.11, 0.46, 0.06],
+        [1.34, 0.02, 0.74, -0.42],
       ],
       KRYN,
     );
+    curl(y, -1.16, 0.58, 0.36, -1, KRYN.wale);
     guns(y, -0.35, 0.3, 3, 0.17, 0.26, '#b9aee0');
-    mast(y, -0.45, 0.28, 1.25);
-    mast(y, 0.25, 0.28, 1.6);
-    jib(y, [-1.25, 0.55, 0], [-0.32, 1.66, 0], [-0.3, 0.44, 0], 0.2);
-    jib(y, [-0.42, 0.5, 0], [0.38, 1.98, 0], [0.42, 0.42, 0], 0.26, '#ffffff');
-    jib(y, [1.62, 0.66, 0], [0.38, 1.85, 0], [0.66, 0.5, 0], 0.16);
-    y.spar(0.6, 0.025, TIMBER, [1.42, 0.6, 0], [0, 0, -1.25]);
-    y.lamp([-1.08, 0.6, 0], 0.06);
-    pennant(y, [0.25, 1.95, 0], 0.5, '#a07bff');
-    return y.build(2.4, 2);
+    fan(y, 0.18, 0.3, 2.1, 0.98, { swing: 0.5 });
+    fan(y, 0.26, 0.38, 1.35, 0.78, {
+      swing: 0.42,
+      lead: true,
+      ribs: 4,
+      color: '#d9ccff',
+      high: 1.3,
+    });
+    y.lamp([-1.0, 0.66, 0], 0.06);
+    pennant(y, [0.18, 2.44, 0], 0.5, '#ffd98a');
+    return y.build(2.6, 2.4);
   },
   'kryn-ward': () => {
     const y = new Yard();
     hull(
       y,
       [
-        [-1.12, 0.26, 0.56, 0.18],
-        [-0.7, 0.36, 0.42, 0.28],
-        [0, 0.4, 0.36, 0.3],
-        [0.65, 0.28, 0.42, 0.24],
-        [1.14, 0.03, 0.58, 0.04],
+        [-1.26, 0.14, 0.8, -0.3],
+        [-0.92, 0.3, 0.54, 0.1],
+        [-0.35, 0.39, 0.38, 0.28],
+        [0.25, 0.36, 0.36, 0.28],
+        [0.8, 0.2, 0.5, 0.12],
+        [1.2, 0.03, 0.78, -0.36],
       ],
       KRYN,
     );
-    sternCastle(y, -0.88, 0.3, 0.44, KRYN.rail, 1);
-    mast(y, 0.55, 0.36, 1.45);
-    sail(y, 0.95, 0.62, [0.59, 0.98, 0]);
-    sail(y, 0.7, 0.42, [0.59, 1.56, 0], 0.18);
+    curl(y, -1.2, 0.66, 0.42, -1, KRYN.wale);
+    sternCastle(y, -0.88, 0.28, 0.48, KRYN.rail, 1);
+    fan(y, 0.6, 0.4, 2.15, 0.86, { swing: 0.55 });
+    fan(y, 0.66, 0.5, 1.2, 0.6, { swing: 0.42, lead: true, ribs: 4, color: '#d9ccff', high: 1.3 });
     // The ward engine: a held moon inside two bronze hoops
-    y.add('light', new THREE.IcosahedronGeometry(0.2, 1), '#b79aff', [-0.25, 1.02, 0]);
-    y.ring(0.36, 0.024, '#e6dcff', [-0.25, 1.02, 0], [0.5, 0.4, 0]);
-    y.ring(0.46, 0.02, '#a68ae8', [-0.25, 1.02, 0], [1.4, 0.2, 0]);
+    y.add('light', new THREE.IcosahedronGeometry(0.2, 1), '#b79aff', [-0.48, 1.12, 0]);
+    y.ring(0.36, 0.024, '#e6dcff', [-0.48, 1.12, 0], [0.5, 0.4, 0]);
+    y.ring(0.46, 0.02, '#a68ae8', [-0.48, 1.12, 0], [1.4, 0.2, 0]);
     for (const a of [0.8, 2.4, 3.9, 5.5])
       y.spar(
-        0.66,
+        0.74,
         0.025,
         '#b9aee0',
-        [-0.25 + Math.cos(a) * 0.24, 0.6, Math.sin(a) * 0.24],
+        [-0.48 + Math.cos(a) * 0.22, 0.68, Math.sin(a) * 0.22],
         [Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35],
       );
-    crescent(y, [1.18, 0.62, 0], 0.13);
-    return y.build(2.5, 2);
+    return y.build(2.6, 2.5);
   },
   'kryn-transport': () => {
     const y = new Yard();
     hull(
       y,
       [
-        [-1.42, 0.4, 0.8, 0.24],
-        [-0.95, 0.56, 0.62, 0.4],
-        [-0.1, 0.62, 0.52, 0.44],
-        [0.65, 0.55, 0.54, 0.4],
-        [1.12, 0.32, 0.66, 0.28],
-        [1.44, 0.04, 0.82, 0.05],
+        [-1.56, 0.2, 1.08, -0.4],
+        [-1.2, 0.44, 0.78, 0.14],
+        [-0.65, 0.58, 0.58, 0.4],
+        [0.05, 0.62, 0.5, 0.46],
+        [0.7, 0.52, 0.56, 0.4],
+        [1.2, 0.28, 0.76, 0.14],
+        [1.58, 0.04, 1.04, -0.5],
       ],
       TRANSPORT,
     );
-    sternCastle(y, -1.12, 0.46, 0.64, TRANSPORT.rail, 3);
-    for (const [x, h, w] of [
-      [-0.55, 1.7, 1.2],
-      [0.25, 2.2, 1.5],
-      [0.95, 1.6, 1.05],
-    ]) {
-      mast(y, x, 0.5, h);
-      sail(y, w, h * 0.42, [x + 0.04, 0.5 + h * 0.4, 0], 0.32, 0.82, '#ffe9b8');
-      sail(y, w * 0.76, h * 0.26, [x + 0.04, 0.5 + h * 0.78, 0], 0.22, 0.82, '#ffe9b8');
-    }
+    curl(y, -1.5, 0.92, 0.6, -1, TRANSPORT.wale);
+    curl(y, 1.54, 0.9, 0.38, 1, TRANSPORT.rail);
+    sternCastle(y, -1.08, 0.42, 0.68, TRANSPORT.rail, 3);
+    const gold = '#ffe0a0';
+    fan(y, -0.55, 0.56, 2.2, 1.05, { swing: 0.66, color: gold });
+    fan(y, 0.3, 0.52, 2.8, 1.25, { swing: 0.54, ribs: 7, color: gold });
+    fan(y, 1.0, 0.62, 1.95, 0.85, { swing: 0.46, color: gold });
+    fan(y, 1.06, 0.7, 1.2, 0.66, { swing: 0.4, lead: true, ribs: 4, color: '#fff0cc', high: 1.3 });
     for (const side of [1, -1])
       for (const x of [-0.45, 0.1, 0.62])
         y.box([0.42, 0.1, 0.13], '#c9b28a', [x, 0.6, side * 0.62]);
-    y.spar(0.8, 0.04, TIMBER, [1.7, 1.0, 0], [0, 0, -1.1]);
-    y.add('light', new THREE.OctahedronGeometry(0.13), '#ffd98a', [0.25, 2.86, 0]);
-    pennant(y, [0.25, 2.66, 0], 0.75, '#ffcc55');
-    return y.build(3.1, 2.9);
+    y.add('light', new THREE.OctahedronGeometry(0.13), '#ffd98a', [0.3, 3.46, 0]);
+    pennant(y, [0.3, 3.3, 0], 0.75, '#ffcc55');
+    return y.build(3.4, 3.5);
   },
   'concordance-line': () => {
     const y = new Yard();
@@ -583,19 +608,27 @@ export function krynCloth() {
   grad.addColorStop(1, '#5c3ab0');
   g.fillStyle = grad;
   g.fillRect(0, 0, 256, 256);
-  g.strokeStyle = 'rgba(30,14,70,.35)';
+  // Seams between the cloths, then the moon the fleet sails under: a full disc with a dark limb
+  g.strokeStyle = 'rgba(30,14,70,.3)';
   g.lineWidth = 2;
-  for (let x = 32; x < 256; x += 32) {
+  for (let r = 60; r < 340; r += 46) {
     g.beginPath();
-    g.moveTo(x, 0);
-    g.lineTo(x, 256);
+    g.arc(256, 256, r, Math.PI, Math.PI * 1.5);
     g.stroke();
   }
   g.fillStyle = '#efe8ff';
   g.beginPath();
-  g.arc(128, 128, 62, 0.62, Math.PI * 2 - 0.62);
-  g.arc(158, 128, 48, Math.PI * 2 - 0.95, 0.95, true);
+  g.arc(150, 118, 50, 0, 7);
   g.fill();
+  g.fillStyle = '#4b2d9c';
+  g.beginPath();
+  g.arc(168, 108, 38, 0, 7);
+  g.fill();
+  g.strokeStyle = '#efe8ff';
+  g.lineWidth = 5;
+  g.beginPath();
+  g.arc(150, 118, 64, 0, 7);
+  g.stroke();
   kryn = new THREE.CanvasTexture(cv);
   kryn.colorSpace = THREE.SRGBColorSpace;
   return kryn;

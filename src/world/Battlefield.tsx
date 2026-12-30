@@ -2,7 +2,7 @@
 import { Component, ReactNode, useMemo, useRef, useState } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { terrainAt, tileAt, visible } from '@/game/engine';
+import { terrainAt, visible } from '@/game/engine';
 import { equal, key } from '@/game/hex';
 import { GameState, Hex } from '@/game/types';
 import { DistantTeeth, haze, Sky, Storms, Uncharted } from './Atmosphere';
@@ -10,7 +10,7 @@ import { Camera, CameraAsk } from './Camera';
 import { Effects } from './Effects';
 import { Islands } from './Islands';
 import { Astrolabe, Discoveries } from './Landmarks';
-import { boardSize, hexAt, Paint, place } from './layout';
+import { boardSize, FAR_VIEW, Paint, place, PLAYER_COLORS } from './layout';
 import { Post } from './Post';
 import { Sea } from './Sea';
 import { Ship } from './Ships';
@@ -70,6 +70,8 @@ function Sun({ shadows }: { shadows: boolean }) {
     const z = Math.round((camera.position.z + dir.z * reach) / snap) * snap;
     target.position.set(x, 0, z);
     sun.position.set(x - 34, 36, z + 14);
+    // The crisp shadow box cannot cover a wide view, so shadows fade out before its edge shows
+    sun.shadow.intensity = 1 - THREE.MathUtils.smoothstep(camera.position.y, 60, 105);
   });
   return (
     <>
@@ -128,14 +130,15 @@ export default function Battlefield(p: BattlefieldProps) {
   const transport = s.formations.find((f) => f.isAssaultCapable) ?? s.formations[0];
   const [home] = useState(transport.position);
   const [hoverShip, setHoverShip] = useState<string | null>(null);
-  const [far, setFar] = useState(false);
+  const [range, setRange] = useState(0);
+  const far = range > 0;
 
   return (
     <Fallback key={s.gameId}>
       <Canvas
         shadows={quality === 'high'}
         dpr={quality === 'high' ? [1, 1.75] : 0.75}
-        camera={{ fov: 38, near: 0.5, far: 900 }}
+        camera={{ fov: 38, near: 0.5, far: 1600 }}
         gl={{
           antialias: false,
           powerPreference: 'high-performance',
@@ -168,11 +171,7 @@ export default function Battlefield(p: BattlefieldProps) {
           onHover={p.onHover}
           onPick={p.onPickHex}
         />
-        <Islands
-          s={s}
-          still={still}
-          visibleAt={(x, z) => showAll || !!tileAt(s, hexAt(x, z))?.charted}
-        />
+        <Islands s={s} still={still} showAll={showAll} />
         <Storms s={s} still={still} showAll={showAll} />
         {!showAll && <Uncharted s={s} still={still} />}
         <Discoveries s={s} still={still} showAll={showAll} label={p.labels && !p.title && !far} />
@@ -190,11 +189,17 @@ export default function Battlefield(p: BattlefieldProps) {
               active={f.id === s.activeFormationId && !p.title}
               targetable={p.targets.has(f.id)}
               hitChance={p.targets.get(f.id) ?? null}
+              color={f.captain ? PLAYER_COLORS[f.captain - 1] : undefined}
+              captain={s.players.find((x) => x.slot === f.captain)?.name}
               showLabel={
                 !p.title &&
-                (p.labels || f.id === p.selectedId || f.id === hoverShip || p.targets.has(f.id))
+                (p.labels ||
+                  f.id === p.selectedId ||
+                  f.id === hoverShip ||
+                  p.targets.has(f.id) ||
+                  range > 1)
               }
-              brief={far && f.id !== hoverShip && f.id !== p.selectedId}
+              brief={f.id === hoverShip || f.id === p.selectedId ? 0 : range}
               onPick={() => p.onPickShip(f.id)}
               onHover={(on) => {
                 setHoverShip(on ? f.id : null);
@@ -209,19 +214,27 @@ export default function Battlefield(p: BattlefieldProps) {
           )}
         <Effects queue={p.fx} still={still} />
         <Camera home={home} ask={p.ask} bounds={bounds} title={p.title} top={p.top} still={still} />
-        <Range onChange={setFar} />
+        <Range onChange={setRange} />
         {quality === 'high' && <Post />}
       </Canvas>
     </Fallback>
   );
 }
 
-/** Tells the labels when the view is wide enough that full names would clutter it. */
-function Range({ onChange }: { onChange: (far: boolean) => void }) {
-  const was = useRef(false);
-  useFrame(({ camera }) => {
-    const now = camera.position.y > 40;
+/**
+ * Tells the labels how wide the view is (0 names, 1 bars only, 2 markers on a chart), and pushes
+ * the haze back as the camera climbs so the far side of the sea stays readable.
+ */
+function Range({ onChange }: { onChange: (range: number) => void }) {
+  const was = useRef(0);
+  useFrame(({ camera, scene }) => {
+    const y = camera.position.y;
+    const now = y > FAR_VIEW ? 2 : y > 46 ? 1 : 0;
     if (now !== was.current) onChange((was.current = now));
+    if (scene.fog instanceof THREE.Fog) {
+      scene.fog.near = 70 + y * 1.9;
+      scene.fog.far = 330 + y * 4;
+    }
   });
   return null;
 }

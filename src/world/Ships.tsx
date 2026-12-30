@@ -85,6 +85,8 @@ export function Ship({
   onPick,
   onHover,
   brief,
+  color: own,
+  captain,
 }: {
   f: Formation;
   selected: boolean;
@@ -97,7 +99,10 @@ export function Ship({
   showLabel: boolean;
   onPick: () => void;
   onHover: (on: boolean) => void;
-  brief: boolean;
+  /** 0 full label, 1 bars only, 2 a marker for the chart view. */
+  brief: number;
+  color?: string;
+  captain?: string;
 }) {
   const model = shipModel(f.faction, f.archetype);
   const kryn = f.faction === 'kryn';
@@ -109,7 +114,7 @@ export function Ship({
   const shell = useRef<THREE.Mesh>(null);
   const dead = f.hull <= 0;
   const seed = hash(f.id.charCodeAt(2), f.id.charCodeAt(0)) * 10;
-  const color = kryn ? COLORS.kryn : COLORS.concordance;
+  const color = own ?? (kryn ? COLORS.kryn : COLORS.concordance);
 
   const pose = useRef<{
     at: THREE.Vector3;
@@ -320,9 +325,12 @@ export function Ship({
           style={{ pointerEvents: 'none' }}
         >
           <div
-            className={`tag ${f.faction} ${selected || active ? 'on' : ''} ${f.activatedThisRound && kryn ? 'spent' : ''} ${brief ? 'brief' : ''}`}
+            className={`tag ${f.faction} ${selected || active ? 'on' : ''} ${f.activatedThisRound && kryn ? 'spent' : ''} ${['', 'brief', 'speck'][brief]}`}
+            style={{ '--own': color } as React.CSSProperties}
           >
+            <s />
             <b>{f.name}</b>
+            {captain && <span>{captain}</span>}
             <i>
               <u style={{ width: `${(100 * f.hull) / f.maxHull}%` }} />
             </i>

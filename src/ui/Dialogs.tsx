@@ -1,6 +1,6 @@
 'use client';
 import { FormEvent, ReactNode, useEffect, useRef, useState } from 'react';
-import { crewDC, STATION_IDS, STATIONS } from '@/game/crew';
+import { crewDC, STATIONS } from '@/game/crew';
 import {
   briefMarkdown,
   EFFECTS,
@@ -11,9 +11,11 @@ import {
 import { outcomeReport, summary } from '@/game/persistence';
 import { SITES } from '@/game/sites';
 import {
+  Archetype,
   BattleOutcome,
   Command,
   EffectToken,
+  Faction,
   Formation,
   GameState,
   OperationOutcome,
@@ -22,6 +24,7 @@ import {
   Station,
   StatusKind,
 } from '@/game/types';
+import { Reinforce } from './Fleets';
 import { Icon } from './icons';
 
 export function Dialog({
@@ -204,11 +207,11 @@ export function CrewDialog({
   onClose: () => void;
 }) {
   const spec = STATIONS[station];
-  const seat = s.crew.find((c) => c.station === station)!;
+  const player = s.players.find((p) => p.station === station);
   return (
     <Dialog title={spec.action} onClose={onClose}>
       <p className="lede">
-        {seat.name || `The ${spec.label.toLowerCase()}`} acts aboard {ship.name}. This costs the
+        {player?.name || `The ${spec.label.toLowerCase()}`} acts aboard {ship.name}. This costs the
         ship nothing, once per round.
       </p>
       <p>
@@ -527,36 +530,6 @@ export function OutcomeScreen({
   );
 }
 
-export function CrewNames({ s, dispatch }: { s: GameState; dispatch: (c: Command) => boolean }) {
-  return (
-    <div className="names">
-      {STATION_IDS.map((id) => (
-        <label key={id}>
-          <span>
-            <Icon name={id} />
-            {STATIONS[id].label}
-          </span>
-          <input
-            id={`crew-${id}`}
-            defaultValue={s.crew.find((c) => c.station === id)!.name}
-            maxLength={40}
-            placeholder="Character name"
-            onBlur={(e) => {
-              if (e.target.value.trim() !== s.crew.find((c) => c.station === id)!.name)
-                dispatch({
-                  type: 'SET_CREW',
-                  station: id,
-                  name: e.target.value,
-                });
-            }}
-          />
-          <small>{STATIONS[id].effect}</small>
-        </label>
-      ))}
-    </div>
-  );
-}
-
 const STATUSES: StatusKind[] = [
   'burning',
   'slowed',
@@ -571,6 +544,8 @@ export function DmConsole({
   dispatch,
   onClose,
   onPlace,
+  onReinforce,
+  onPlayers,
   stepEnemy,
   setStepEnemy,
   ask,
@@ -579,6 +554,8 @@ export function DmConsole({
   dispatch: (c: Command) => boolean;
   onClose: () => void;
   onPlace: (id: string, reason: string) => void;
+  onReinforce: (faction: Faction, archetype: Archetype) => void;
+  onPlayers: () => void;
   stepEnemy: boolean;
   setStepEnemy: (v: boolean) => void;
   ask: (q: string, yes: string, go: () => void) => void;
@@ -655,6 +632,17 @@ export function DmConsole({
         </div>
       </div>
       <div className="row">
+        <button onClick={onPlayers}>Players and ships</button>
+        <button
+          onClick={() =>
+            dispatch({
+              type: 'SET_SETTINGS',
+              patch: { turnOrder: s.settings.turnOrder === 'sides' ? 'initiative' : 'sides' },
+            })
+          }
+        >
+          {s.settings.turnOrder === 'sides' ? 'Use initiative' : 'Alternate fleets instead'}
+        </button>
         <button disabled={!battle} onClick={() => dispatch({ type: 'SHIFT_ISLANDS' })}>
           Shift islands now
         </button>
@@ -673,6 +661,9 @@ export function DmConsole({
           Withdraw the fleet
         </button>
       </div>
+      <h3>Add a ship</h3>
+      <Reinforce dispatch={dispatch} onPlace={onReinforce} />
+      <p className="quiet">It joins the turn order from next round.</p>
       <h3>Overrule the game</h3>
       <label>
         Reason (type one first; it goes in the log)
@@ -794,8 +785,6 @@ export function DmConsole({
           </button>
         ))}
       </fieldset>
-      <h3>Who is at each station</h3>
-      <CrewNames s={s} dispatch={dispatch} />
       <details>
         <summary>
           Orders the Kryn could not see ({s.eventLog.filter((e) => e.secret).length})
@@ -824,11 +813,14 @@ export function Help({ onClose }: { onClose: () => void }) {
       </p>
       <div className="two help">
         <div>
-          <h3>Your turn</h3>
+          <h3>Take turns by initiative</h3>
           <p>
-            Pick a ship. It has 2 actions. Click a lit hex to sail, or a marked enemy to aim and
-            again to fire. When you end its activation, one enemy ship answers.
+            Every ship acts once a round, highest roll first. The bar at the top shows who is up. A
+            ship has 2 actions: click a lit hex to sail, or a marked enemy to aim and again to fire.
+            Not ready? Let the next ship go first with Wait.
           </p>
+          <h3>Full sail</h3>
+          <p>With no enemy in sight within 12 hexes, ships sail 6 hexes further with each move.</p>
           <h3>The bow follows your course</h3>
           <p>
             Broadsides hit harder than bow guns but only fire sideways, so plan the last leg of a
@@ -846,10 +838,10 @@ export function Help({ onClose }: { onClose: () => void }) {
           </p>
         </div>
         <div>
-          <h3>Six players, six stations</h3>
+          <h3>Eight players, one DM</h3>
           <p>
-            Each player acts once per round on whichever ship is activating. They roll a real d20
-            and you type the total. It costs the ship nothing.
+            Give each player a ship from the Players button. The six crew stations are extra: each
+            acts once a round on whichever ship is up, and suits anyone whose ship has gone down.
           </p>
           <h3>Search the cloud</h3>
           <p>
@@ -862,8 +854,9 @@ export function Help({ onClose }: { onClose: () => void }) {
           </p>
           <h3>Camera</h3>
           <p>
-            Drag to pan, right-drag to orbit, scroll to zoom. Or use WASD, with Q and E to turn. Tab
-            goes to the next ship, T looks straight down, Enter ends an activation, Ctrl+Z undoes.
+            Drag to slide the sea, scroll or pinch to zoom where you point, right-drag to turn. C
+            shows the whole chart and brings you back; so does dragging on the small map. Keys:
+            WASD, Q and E, plus and minus, F for the selected ship, T for straight down.
           </p>
         </div>
       </div>

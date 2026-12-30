@@ -1,11 +1,13 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { recommend } from '@/game/ai';
-import { visible } from '@/game/engine';
-import { COMPASS, fromOffset, key, toOffset } from '@/game/hex';
+import { tileAt, visible } from '@/game/engine';
+import { COMPASS } from '@/game/hex';
 import { Formation, GameState, Hex, Terrain } from '@/game/types';
 import { corridorOpen } from './useBattle';
-import { Icon } from './icons';
+import { view } from '@/world/Camera';
+import { APOTHEM, place, PLAYER_COLORS } from '@/world/layout';
+import { Icon, IconName } from './icons';
 
 export function Meter({
   value,
@@ -56,6 +58,7 @@ export function Roster({
     (f) => f.faction === 'concordance' && (visible(s, f) || f.hull <= 0),
   );
   const hidden = s.formations.length - fleet.length - foes.length;
+  const afloat = (list: Formation[]) => list.filter((f) => f.hull > 0).length;
   const row = (f: Formation) => (
     <li key={f.id}>
       <button
@@ -63,10 +66,17 @@ export function Roster({
         onClick={() => onPick(f)}
         disabled={f.hull <= 0}
       >
-        <span className={`pip ${f.faction} ${f.id === s.activeFormationId ? 'live' : ''}`} />
+        <span
+          className={`pip ${f.faction} ${f.id === s.activeFormationId ? 'live' : ''}`}
+          style={f.captain ? { background: PLAYER_COLORS[f.captain - 1] } : undefined}
+        />
         <span className="who">
           <b>{f.name}</b>
-          <small>{f.hull <= 0 ? 'Lost' : ROLE[f.archetype]}</small>
+          <small>
+            {f.hull <= 0
+              ? 'Lost'
+              : s.players.find((p) => p.slot === f.captain)?.name || ROLE[f.archetype]}
+          </small>
         </span>
         {f.hull > 0 && (
           <span className="bars">
@@ -79,7 +89,9 @@ export function Roster({
   );
   return (
     <nav className="panel roster" aria-label="Ships">
-      <h2>Kryn fleet</h2>
+      <h2>
+        Kryn fleet <small>{afloat(fleet)}</small>
+      </h2>
       <ul>{fleet.map(row)}</ul>
       <h2 className="foe">Concordance</h2>
       <ul>{foes.map(row)}</ul>
@@ -102,107 +114,153 @@ const CHART: Record<Terrain, string> = {
   coastal_battery: '#ff7a45',
   astrolabe_perimeter: '#ffcc55',
 };
-/** The admiralty chart: everything scouted so far. Click anywhere to look there. */
-export function Chart({
-  s,
-  selected,
-  onLook,
-}: {
-  s: GameState;
-  selected?: Formation;
-  onLook: (h: Hex) => void;
-}) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  const small = s.width < 20;
-  const cell = small ? 15 : 5;
+const ACROSS = APOTHEM * 2;
+/**
+ * The admiralty chart: everything scouted so far, with a frame round what the camera sees. Press
+ * or drag anywhere on it to slide the view there.
+ */
+export function Chart({ s, selected }: { s: GameState; selected?: Formation }) {
+  const sea = useRef<HTMLCanvasElement>(null);
+  const marks = useRef<HTMLCanvasElement>(null);
+  const cell = 234 / (s.width + 0.5);
   const w = (s.width + 0.5) * cell;
   const h = (s.height * 0.866 + 0.3) * cell;
+  const showAll = !s.settings.fog;
+  // Chart position of a point in the world, and back again
+  const toChart = (x: number, z: number) =>
+    [(x / ACROSS + 0.5) * cell, ((z / 3) * 0.866 + 0.58) * cell] as const;
   useEffect(() => {
-    const g = ref.current?.getContext('2d');
+    const g = sea.current?.getContext('2d');
     if (!g) return;
-    g.setTransform(2, 0, 0, 2, 0, 0);
+    g.setTransform(3, 0, 0, 3, 0, 0);
     g.clearRect(0, 0, w, h);
-    const at = (x: Hex) => {
-      const { col, row } = toOffset(x);
-      return [(col + 0.5 + (row & 1) * 0.5) * cell, (row * 0.866 + 0.58) * cell] as const;
-    };
-    const showAll = !s.settings.fog;
     for (const t of s.terrain) {
-      const [x, y] = at(t.hex);
-      const goal = t.terrain === 'astrolabe_perimeter';
-      g.fillStyle = t.charted || showAll || goal ? CHART[t.terrain] : '#2d2748';
-      g.fillRect(x - cell / 2, y - cell * 0.45, cell + 0.4, cell * 0.9);
+      const p = place(t.hex);
+      const [x, y] = toChart(p.x, p.z);
+      const known = t.charted || showAll || t.terrain === 'astrolabe_perimeter';
+      g.fillStyle = known ? CHART[t.terrain] : '#2d2748';
+      g.fillRect(x - cell / 2, y - cell * 0.45, cell + 0.4, cell * 0.9 + 0.2);
     }
-    const dot = (p: Hex, r: number, fill: string, ring?: string) => {
-      const [x, y] = at(p);
-      g.beginPath();
-      g.arc(x, y, r, 0, 7);
-      g.fillStyle = fill;
-      g.fill();
-      if (ring) {
-        g.strokeStyle = ring;
-        g.lineWidth = 1.5;
+    // Only scouting or a moving coast redraws the water.
+  }, [s.terrain, showAll, w, h]);
+  const latest = useRef({ s, selected });
+  latest.current = { s, selected };
+  useEffect(() => {
+    let frame = 0;
+    let drawn = 0;
+    const draw = (now: number) => {
+      frame = requestAnimationFrame(draw);
+      if (now - drawn < 70) return;
+      drawn = now;
+      const g = marks.current?.getContext('2d');
+      if (!g) return;
+      const { s, selected } = latest.current;
+      g.setTransform(3, 0, 0, 3, 0, 0);
+      g.clearRect(0, 0, w, h);
+      const dot = (p: Hex, r: number, fill: string, ring?: string) => {
+        const at = place(p);
+        const [x, y] = toChart(at.x, at.z);
+        g.beginPath();
+        g.arc(x, y, r, 0, 7);
+        g.fillStyle = fill;
+        g.fill();
+        if (ring) {
+          g.strokeStyle = ring;
+          g.lineWidth = 1.2;
+          g.stroke();
+        }
+      };
+      for (const x of s.sites)
+        if (x.state === 'open' && (!s.settings.fog || tileAt(s, x.hex)?.charted))
+          dot(x.hex, 1.6, '#ffe9ad');
+      for (const f of s.formations)
+        if (f.hull > 0 && f.id !== selected?.id && visible(s, f))
+          dot(f.position, f.isAssaultCapable ? 3.4 : 2.6, mark(f), '#120c22');
+      if (selected && selected.hull > 0) dot(selected.position, 3.6, mark(selected), '#fff');
+      if (view.corners.length) {
+        g.beginPath();
+        view.corners.forEach((c, i) => {
+          const [x, y] = toChart(c.x, c.z);
+          if (i) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        });
+        g.closePath();
+        g.fillStyle = 'rgb(255 255 255 / 0.09)';
+        g.fill();
+        g.strokeStyle = 'rgb(255 255 255 / 0.85)';
+        g.lineWidth = 1.1;
         g.stroke();
       }
     };
-    const known = new Set(s.terrain.filter((t) => t.charted).map((t) => key(t.hex)));
-    s.sites
-      .filter((x) => x.state === 'open' && (showAll || known.has(key(x.hex))))
-      .forEach((x) => dot(x.hex, 2, '#ffe9ad'));
-    s.formations
-      .filter((f) => f.hull > 0 && visible(s, f))
-      .forEach((f) =>
-        dot(
-          f.position,
-          f.isAssaultCapable ? 4 : 3,
-          f.faction === 'kryn' ? (f.isAssaultCapable ? '#ffcc55' : '#cdb8ff') : '#ff5a36',
-          f.id === selected?.id ? '#fff' : '#120c22',
-        ),
-      );
-  }, [s, selected, w, h, cell]);
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [w, h]);
+  const slide = (e: React.PointerEvent) => {
+    const b = marks.current!.getBoundingClientRect();
+    const x = ((e.clientX - b.left) / b.width) * w;
+    const y = ((e.clientY - b.top) / b.height) * h;
+    view.go?.((x / cell - 0.5) * ACROSS, ((y / cell - 0.58) / 0.866) * 3);
+  };
   return (
-    <canvas
-      ref={ref}
+    <div
       className="chart"
-      width={w * 2}
-      height={h * 2}
       style={{ aspectRatio: `${w} / ${h}` }}
-      aria-label="Chart of scouted waters. Click to move the view."
-      onClick={(e) => {
-        const b = e.currentTarget.getBoundingClientRect();
-        const row = Math.max(
-          0,
-          Math.min(
-            s.height - 1,
-            Math.round((((e.clientY - b.top) / b.height) * h) / cell / 0.866 - 0.67),
-          ),
-        );
-        const col = Math.max(
-          0,
-          Math.min(
-            s.width - 1,
-            Math.round((((e.clientX - b.left) / b.width) * w) / cell - 0.5 - (row & 1) * 0.5),
-          ),
-        );
-        onLook(fromOffset(col, row));
+      role="img"
+      aria-label="Chart of scouted waters. Drag on it to move the view."
+      onPointerDown={(e) => {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        slide(e);
       }}
-    />
+      onPointerMove={(e) => e.buttons > 0 && slide(e)}
+    >
+      <canvas ref={sea} width={w * 3} height={h * 3} />
+      <canvas ref={marks} width={w * 3} height={h * 3} />
+    </div>
+  );
+}
+const mark = (f: Formation) =>
+  f.faction === 'concordance'
+    ? '#ff5a36'
+    : f.captain
+      ? PLAYER_COLORS[f.captain - 1]
+      : f.isAssaultCapable
+        ? '#ffcc55'
+        : '#cdb8ff';
+
+/** Steering for hands without a wheel or a keyboard, and a reminder of what is possible. */
+export function CameraPad({
+  top,
+  onTop,
+  onFind,
+}: {
+  top: boolean;
+  onTop: () => void;
+  onFind: () => void;
+}) {
+  const button = (label: string, icon: IconName, go: () => void, on = false) => (
+    <button className={`icon ${on ? 'on' : ''}`} title={label} aria-label={label} onClick={go}>
+      <Icon name={icon} />
+    </button>
+  );
+  return (
+    <div className="panel pad" role="group" aria-label="Camera">
+      {button('Zoom in (+)', 'plus', () => view.nudge?.('in'))}
+      {button('Zoom out (−)', 'minus', () => view.nudge?.('out'))}
+      {button('Turn left (Q)', 'port', () => view.nudge?.('left'))}
+      {button('Turn right (E)', 'starboard', () => view.nudge?.('right'))}
+      {button('Look straight down (T)', 'down', onTop, top)}
+      {button('Go to the ship whose turn it is (F)', 'sail', onFind)}
+      {button('Whole chart, and back (C)', 'map', () => view.nudge?.('chart'))}
+    </div>
   );
 }
 
-export function Orders({
-  s,
-  selected,
-  onLook,
-}: {
-  s: GameState;
-  selected?: Formation;
-  onLook: (h: Hex) => void;
-}) {
+export function Orders({ s, selected }: { s: GameState; selected?: Formation }) {
   const open = corridorOpen(s);
   const intent =
     s.phase.startsWith('battle') &&
     (s.settings.showIntent || s.revealRounds > 0) &&
+    s.settings.turnOrder === 'sides' &&
     !s.activeFormationId
       ? recommend({ ...s, phase: 'battle_concordance_activation' })?.command
       : null;
@@ -210,7 +268,7 @@ export function Orders({
     intent?.type === 'ACTIVATE' ? s.formations.find((f) => f.id === intent.formationId) : null;
   return (
     <aside className="panel orders">
-      <Chart s={s} selected={selected} onLook={onLook} />
+      <Chart s={s} selected={selected} />
       <ul className="goals">
         {s.objectives.map((o) => (
           <li key={o.id} className={o.complete ? 'done' : ''}>

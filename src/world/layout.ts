@@ -11,6 +11,9 @@ export const place = (h: Hex) => {
 };
 export const hexAt = (x: number, z: number): Hex => fromWorld(x / HEX, z / HEX);
 
+/** Camera height from which the chart takes over: cloud banks flatten, small scenery is dropped. */
+export const FAR_VIEW = 125;
+
 /** Facing 0-5 as a rotation about the vertical axis; every model is built with its bow toward +x. */
 export const heading = (facing: number) => (-facing * Math.PI) / 3;
 
@@ -62,4 +65,16 @@ export const PAINT_COLORS = [
   '#7fb4ff',
   '#ffcc55',
   '#ff3d4f',
+];
+
+/** One colour per player slot, chosen to stay apart from each other, the sea and the enemy. */
+export const PLAYER_COLORS = [
+  '#ffd23f',
+  '#5cc8ff',
+  '#7ee081',
+  '#ff8fc7',
+  '#ffffff',
+  '#6c8fff',
+  '#39e0c8',
+  '#ffb27a',
 ];

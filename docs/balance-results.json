@@ -1,49 +1,49 @@
 {
-  "method": "20 seeds per row, utility bots on both sides, standard difficulty, reinforcement/sabotage/infiltration. Up to two operations are scripted as successes (partial every fourth seed). No DM overrides.",
+  "method": "20 seeds per row, default fleets, utility bots on both sides, initiative order, standard difficulty, reinforcement/sabotage/infiltration. Up to two raids are scripted as successes (partial every fourth seed). No DM overrides.",
   "summary": [
     {
       "scenario": "tutorial",
       "table": "fleet",
-      "decisive": 16,
-      "partial": 2,
-      "withdrawal": 0,
-      "defeat": 2,
+      "decisive": 9,
+      "partial": 5,
+      "withdrawal": 2,
+      "defeat": 4,
       "stalled": 0,
-      "averageRounds": 7.4,
-      "averageKrynSurvivors": 2.1
+      "averageRounds": 13.05,
+      "averageKrynSurvivors": 2.05
     },
     {
       "scenario": "tutorial",
       "table": "party",
-      "decisive": 17,
-      "partial": 2,
-      "withdrawal": 1,
+      "decisive": 20,
+      "partial": 0,
+      "withdrawal": 0,
       "defeat": 0,
       "stalled": 0,
-      "averageRounds": 4.4,
-      "averageKrynSurvivors": 2.95
+      "averageRounds": 11.9,
+      "averageKrynSurvivors": 2.9
     },
     {
       "scenario": "shattered",
       "table": "fleet",
-      "decisive": 10,
-      "partial": 3,
+      "decisive": 9,
+      "partial": 6,
       "withdrawal": 0,
-      "defeat": 7,
+      "defeat": 5,
       "stalled": 0,
-      "averageRounds": 10.75,
-      "averageKrynSurvivors": 5.3
+      "averageRounds": 21.35,
+      "averageKrynSurvivors": 6.85
     },
     {
       "scenario": "shattered",
       "table": "party",
-      "decisive": 15,
+      "decisive": 14,
       "partial": 5,
       "withdrawal": 0,
-      "defeat": 0,
+      "defeat": 1,
       "stalled": 0,
-      "averageRounds": 9.2,
-      "averageKrynSurvivors": 5.9
+      "averageRounds": 21.6,
+      "averageKrynSurvivors": 8.15
     }
   ],
   "rows": [
@@ -52,7 +52,7 @@
       "table": "fleet",
       "seed": 1,
       "outcome": "defeat",
-      "rounds": 8,
+      "rounds": 7,
       "krynSurvivors": 1,
       "discoveries": 0
     },
@@ -60,693 +60,693 @@
       "scenario": "tutorial",
       "table": "fleet",
       "seed": 2,
-      "outcome": "decisive_victory",
-      "rounds": 5,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 3,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 4,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 5,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 6,
       "outcome": "partial_victory",
-      "rounds": 10,
-      "krynSurvivors": 1,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 7,
-      "outcome": "defeat",
-      "rounds": 9,
-      "krynSurvivors": 0,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 8,
-      "outcome": "decisive_victory",
-      "rounds": 5,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 9,
-      "outcome": "decisive_victory",
-      "rounds": 8,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 10,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 11,
-      "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 12,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 13,
-      "outcome": "decisive_victory",
-      "rounds": 8,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 14,
-      "outcome": "decisive_victory",
-      "rounds": 5,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 15,
-      "outcome": "decisive_victory",
-      "rounds": 10,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 16,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 17,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 3,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 18,
-      "outcome": "partial_victory",
-      "rounds": 11,
-      "krynSurvivors": 1,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 19,
-      "outcome": "decisive_victory",
-      "rounds": 8,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "fleet",
-      "seed": 20,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 2,
-      "discoveries": 0
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 1,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 2,
-      "outcome": "decisive_victory",
-      "rounds": 3,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 3,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 4,
-      "outcome": "decisive_victory",
-      "rounds": 3,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 5,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 6,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 7,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 8,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 9,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 10,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 11,
-      "outcome": "decisive_victory",
-      "rounds": 3,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 12,
-      "outcome": "decisive_victory",
-      "rounds": 3,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 13,
-      "outcome": "withdrawal",
-      "rounds": 12,
-      "krynSurvivors": 2,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 14,
-      "outcome": "partial_victory",
-      "rounds": 2,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 15,
-      "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 16,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 17,
-      "outcome": "decisive_victory",
-      "rounds": 5,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 18,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 3,
-      "discoveries": 2
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 19,
-      "outcome": "decisive_victory",
-      "rounds": 4,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "tutorial",
-      "table": "party",
-      "seed": 20,
-      "outcome": "partial_victory",
-      "rounds": 2,
-      "krynSurvivors": 3,
-      "discoveries": 1
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 1,
-      "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 6,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 2,
-      "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 7,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 3,
-      "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 7,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 4,
-      "outcome": "partial_victory",
-      "rounds": 12,
-      "krynSurvivors": 4,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 5,
-      "outcome": "defeat",
-      "rounds": 8,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 6,
-      "outcome": "decisive_victory",
       "rounds": 15,
-      "krynSurvivors": 5,
+      "krynSurvivors": 1,
       "discoveries": 0
     },
     {
-      "scenario": "shattered",
+      "scenario": "tutorial",
       "table": "fleet",
-      "seed": 7,
-      "outcome": "defeat",
-      "rounds": 10,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 8,
-      "outcome": "defeat",
-      "rounds": 9,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 9,
-      "outcome": "defeat",
-      "rounds": 9,
-      "krynSurvivors": 4,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 10,
-      "outcome": "decisive_victory",
-      "rounds": 11,
-      "krynSurvivors": 6,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 11,
-      "outcome": "defeat",
-      "rounds": 8,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 12,
-      "outcome": "partial_victory",
+      "seed": 3,
+      "outcome": "withdrawal",
       "rounds": 16,
-      "krynSurvivors": 5,
+      "krynSurvivors": 1,
       "discoveries": 0
     },
     {
-      "scenario": "shattered",
+      "scenario": "tutorial",
       "table": "fleet",
-      "seed": 13,
-      "outcome": "decisive_victory",
-      "rounds": 11,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 14,
-      "outcome": "decisive_victory",
-      "rounds": 11,
-      "krynSurvivors": 6,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 15,
-      "outcome": "decisive_victory",
-      "rounds": 16,
-      "krynSurvivors": 6,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 16,
-      "outcome": "defeat",
-      "rounds": 9,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 17,
-      "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 7,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 18,
-      "outcome": "defeat",
-      "rounds": 7,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 19,
-      "outcome": "decisive_victory",
-      "rounds": 14,
-      "krynSurvivors": 5,
-      "discoveries": 0
-    },
-    {
-      "scenario": "shattered",
-      "table": "fleet",
-      "seed": 20,
+      "seed": 4,
       "outcome": "partial_victory",
+      "rounds": 15,
+      "krynSurvivors": 1,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 5,
+      "outcome": "decisive_victory",
       "rounds": 13,
       "krynSurvivors": 3,
       "discoveries": 0
     },
     {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 6,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 7,
+      "outcome": "defeat",
+      "rounds": 8,
+      "krynSurvivors": 2,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 8,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 9,
+      "outcome": "partial_victory",
+      "rounds": 14,
+      "krynSurvivors": 1,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 10,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 11,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 12,
+      "outcome": "defeat",
+      "rounds": 5,
+      "krynSurvivors": 2,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 13,
+      "outcome": "decisive_victory",
+      "rounds": 15,
+      "krynSurvivors": 2,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 14,
+      "outcome": "withdrawal",
+      "rounds": 16,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 15,
+      "outcome": "partial_victory",
+      "rounds": 12,
+      "krynSurvivors": 1,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 16,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 17,
+      "outcome": "partial_victory",
+      "rounds": 15,
+      "krynSurvivors": 1,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 18,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 19,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "fleet",
+      "seed": 20,
+      "outcome": "defeat",
+      "rounds": 14,
+      "krynSurvivors": 1,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 1,
+      "outcome": "decisive_victory",
+      "rounds": 11,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 2,
+      "outcome": "decisive_victory",
+      "rounds": 10,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 3,
+      "outcome": "decisive_victory",
+      "rounds": 11,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 4,
+      "outcome": "decisive_victory",
+      "rounds": 11,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 5,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 6,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 7,
+      "outcome": "decisive_victory",
+      "rounds": 11,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 8,
+      "outcome": "decisive_victory",
+      "rounds": 14,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 9,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 10,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 11,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 12,
+      "outcome": "decisive_victory",
+      "rounds": 9,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 13,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 14,
+      "outcome": "decisive_victory",
+      "rounds": 13,
+      "krynSurvivors": 3,
+      "discoveries": 2
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 15,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 2,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 16,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 3,
+      "discoveries": 0
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 17,
+      "outcome": "decisive_victory",
+      "rounds": 15,
+      "krynSurvivors": 3,
+      "discoveries": 2
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 18,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 2,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 19,
+      "outcome": "decisive_victory",
+      "rounds": 12,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "tutorial",
+      "table": "party",
+      "seed": 20,
+      "outcome": "decisive_victory",
+      "rounds": 10,
+      "krynSurvivors": 3,
+      "discoveries": 1
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 1,
+      "outcome": "partial_victory",
+      "rounds": 22,
+      "krynSurvivors": 5,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 2,
+      "outcome": "decisive_victory",
+      "rounds": 20,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 3,
+      "outcome": "partial_victory",
+      "rounds": 23,
+      "krynSurvivors": 5,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 4,
+      "outcome": "defeat",
+      "rounds": 17,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 5,
+      "outcome": "decisive_victory",
+      "rounds": 20,
+      "krynSurvivors": 6,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 6,
+      "outcome": "decisive_victory",
+      "rounds": 25,
+      "krynSurvivors": 7,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 7,
+      "outcome": "defeat",
+      "rounds": 17,
+      "krynSurvivors": 7,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 8,
+      "outcome": "partial_victory",
+      "rounds": 30,
+      "krynSurvivors": 6,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 9,
+      "outcome": "decisive_victory",
+      "rounds": 19,
+      "krynSurvivors": 6,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 10,
+      "outcome": "decisive_victory",
+      "rounds": 20,
+      "krynSurvivors": 7,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 11,
+      "outcome": "partial_victory",
+      "rounds": 22,
+      "krynSurvivors": 5,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 12,
+      "outcome": "partial_victory",
+      "rounds": 30,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 13,
+      "outcome": "decisive_victory",
+      "rounds": 23,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 14,
+      "outcome": "decisive_victory",
+      "rounds": 20,
+      "krynSurvivors": 9,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 15,
+      "outcome": "decisive_victory",
+      "rounds": 19,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 16,
+      "outcome": "defeat",
+      "rounds": 16,
+      "krynSurvivors": 6,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 17,
+      "outcome": "defeat",
+      "rounds": 15,
+      "krynSurvivors": 7,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 18,
+      "outcome": "defeat",
+      "rounds": 18,
+      "krynSurvivors": 7,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 19,
+      "outcome": "decisive_victory",
+      "rounds": 21,
+      "krynSurvivors": 6,
+      "discoveries": 0
+    },
+    {
+      "scenario": "shattered",
+      "table": "fleet",
+      "seed": 20,
+      "outcome": "partial_victory",
+      "rounds": 30,
+      "krynSurvivors": 8,
+      "discoveries": 0
+    },
+    {
       "scenario": "shattered",
       "table": "party",
       "seed": 1,
       "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 6,
-      "discoveries": 4
+      "rounds": 17,
+      "krynSurvivors": 8,
+      "discoveries": 5
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 2,
       "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 7,
-      "discoveries": 2
+      "rounds": 21,
+      "krynSurvivors": 9,
+      "discoveries": 3
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 3,
       "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 7,
-      "discoveries": 3
+      "rounds": 18,
+      "krynSurvivors": 8,
+      "discoveries": 1
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 4,
       "outcome": "partial_victory",
-      "rounds": 16,
-      "krynSurvivors": 5,
-      "discoveries": 4
+      "rounds": 30,
+      "krynSurvivors": 6,
+      "discoveries": 3
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 5,
       "outcome": "decisive_victory",
-      "rounds": 7,
+      "rounds": 20,
       "krynSurvivors": 7,
-      "discoveries": 1
+      "discoveries": 4
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 6,
       "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 7,
-      "discoveries": 3
+      "rounds": 21,
+      "krynSurvivors": 8,
+      "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 7,
       "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 7,
-      "discoveries": 2
+      "rounds": 20,
+      "krynSurvivors": 9,
+      "discoveries": 4
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 8,
       "outcome": "partial_victory",
-      "rounds": 16,
-      "krynSurvivors": 2,
-      "discoveries": 2
+      "rounds": 30,
+      "krynSurvivors": 8,
+      "discoveries": 1
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 9,
       "outcome": "decisive_victory",
-      "rounds": 15,
-      "krynSurvivors": 5,
-      "discoveries": 5
+      "rounds": 20,
+      "krynSurvivors": 8,
+      "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 10,
       "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 5,
+      "rounds": 21,
+      "krynSurvivors": 8,
       "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 11,
-      "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 6,
+      "outcome": "partial_victory",
+      "rounds": 21,
+      "krynSurvivors": 5,
       "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 12,
-      "outcome": "partial_victory",
-      "rounds": 16,
-      "krynSurvivors": 6,
-      "discoveries": 5
+      "outcome": "defeat",
+      "rounds": 13,
+      "krynSurvivors": 8,
+      "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 13,
       "outcome": "decisive_victory",
-      "rounds": 8,
-      "krynSurvivors": 7,
-      "discoveries": 4
+      "rounds": 18,
+      "krynSurvivors": 9,
+      "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 14,
       "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 7,
-      "discoveries": 2
+      "rounds": 22,
+      "krynSurvivors": 9,
+      "discoveries": 3
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 15,
       "outcome": "decisive_victory",
-      "rounds": 9,
-      "krynSurvivors": 5,
-      "discoveries": 3
+      "rounds": 20,
+      "krynSurvivors": 9,
+      "discoveries": 2
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 16,
       "outcome": "partial_victory",
-      "rounds": 12,
-      "krynSurvivors": 5,
-      "discoveries": 4
+      "rounds": 30,
+      "krynSurvivors": 9,
+      "discoveries": 5
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 17,
       "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 6,
-      "discoveries": 2
+      "rounds": 21,
+      "krynSurvivors": 9,
+      "discoveries": 5
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 18,
       "outcome": "decisive_victory",
-      "rounds": 7,
-      "krynSurvivors": 7,
+      "rounds": 21,
+      "krynSurvivors": 9,
       "discoveries": 3
     },
     {
@@ -754,18 +754,18 @@
       "table": "party",
       "seed": 19,
       "outcome": "decisive_victory",
-      "rounds": 6,
-      "krynSurvivors": 7,
-      "discoveries": 4
+      "rounds": 18,
+      "krynSurvivors": 9,
+      "discoveries": 1
     },
     {
       "scenario": "shattered",
       "table": "party",
       "seed": 20,
       "outcome": "partial_victory",
-      "rounds": 11,
-      "krynSurvivors": 4,
-      "discoveries": 4
+      "rounds": 30,
+      "krynSurvivors": 8,
+      "discoveries": 3
     }
   ]
 }

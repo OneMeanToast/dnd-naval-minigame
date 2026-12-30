@@ -4,15 +4,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { soundEngine as sound } from '@/audio/SoundEngine';
 import { ABILITIES, AbilityId } from '@/game/abilities';
 import { recommend } from '@/game/ai';
-import { has, living, los, passable, reachable, visible } from '@/game/engine';
+import {
+  eligible,
+  has,
+  living,
+  los,
+  navigable,
+  passable,
+  reachable,
+  tileAt,
+  visible,
+} from '@/game/engine';
 import { bestShot, readied, weaponArc } from '@/game/forecast';
 import { distance, equal, gridRef, key, line, neighbors, radius } from '@/game/hex';
 import { OPERATIONS, operationTarget } from '@/game/operations';
 import { saveFile } from '@/game/persistence';
 import { createGame } from '@/game/scenarios';
-import { Formation, GameState, Hex, Site, Station, Weapon } from '@/game/types';
-import type { CameraAsk } from '@/world/Camera';
-import { Paint } from '@/world/layout';
+import { Archetype, Faction, Formation, GameState, Hex, Site, Station, Weapon } from '@/game/types';
+import { type CameraAsk, view } from '@/world/Camera';
+import { Paint, PLAYER_COLORS } from '@/world/layout';
 import { CrewBar, Deck, EnemyCard, ShipCard } from './Deck';
 import {
   CrewDialog,
@@ -26,14 +36,15 @@ import {
   SiteDialog,
 } from './Dialogs';
 import { Icon } from './icons';
-import { Log, Orders, Roster, Wind } from './Panels';
+import { CameraPad, Log, Orders, Roster, Wind } from './Panels';
+import { captainOf, InitiativeBar, InitiativeDialog, playerName, PlayersDialog } from './Players';
 import { CampaignSetup, Title, WarCouncil } from './Setup';
 import { corridorOpen, useBattle } from './useBattle';
 
 const Battlefield = dynamic(() => import('@/world/Battlefield'), {
   ssr: false,
 });
-type Modal = 'help' | 'raid' | 'dm' | null;
+type Modal = 'help' | 'raid' | 'dm' | 'players' | 'initiative' | null;
 const NONE = new Map<string, Hex[]>();
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -49,7 +60,9 @@ export default function Game() {
   const [modal, setModal] = useState<Modal>(null);
   const [station, setStation] = useState<Station | null>(null);
   const [site, setSite] = useState<Site | null>(null);
-  const [placing, setPlacing] = useState<{ id: string; reason: string } | null>(null);
+  const [placing, setPlacing] = useState<
+    { id: string; reason: string } | { faction: Faction; archetype: Archetype } | null
+  >(null);
   const [confirm, setConfirm] = useState<{
     q: string;
     yes: string;
@@ -65,6 +78,9 @@ export default function Game() {
   const [stepEnemy, setStepEnemy] = useState(false);
   const [enemyLine, setEnemyLine] = useState('');
   const [note, setNote] = useState('');
+  const [following, setFollowing] = useState(true);
+  const follow = useRef(true);
+  follow.current = following;
   const stamp = useRef(1);
   const running = useRef(false);
 
@@ -76,6 +92,11 @@ export default function Game() {
   }, [note]);
   const look = useCallback(
     (hex: Hex, far?: number) => setAsk({ hex, stamp: stamp.current++, distance: far }),
+    [],
+  );
+  /** Follows the action without fighting a player who is moving the camera. */
+  const glance = useCallback(
+    (hex: Hex) => follow.current && setAsk({ hex, stamp: stamp.current++, soft: true }),
     [],
   );
   const say = useCallback((m: string) => setNote(m), []);
@@ -96,8 +117,8 @@ export default function Game() {
     !!selected &&
     yourTurn &&
     selected.faction === 'kryn' &&
-    !selected.activatedThisRound &&
-    (s.activeFormationId === null || s.activeFormationId === selected.id);
+    (s.activeFormationId === selected.id ||
+      (s.activeFormationId === null && eligible(s).some((f) => f.id === selected.id)));
   const ready = useMemo(() => {
     if (!selected) return null;
     return s?.activeFormationId === selected.id ? selected : readied(selected);
@@ -162,8 +183,13 @@ export default function Game() {
     const map = new Map<string, Paint>();
     if (!s || !plan) return map;
     if (placing) {
-      const f = s.formations.find((x) => x.id === placing.id)!;
-      for (const t of s.terrain) if (passable(s, f, t.hex)) map.set(key(t.hex), Paint.operation);
+      const taken = new Set(living(s).map((f) => key(f.position)));
+      const f =
+        'id' in placing
+          ? s.formations.find((x) => x.id === placing.id)!
+          : ({ ...s.formations[0], archetype: placing.archetype } as Formation);
+      for (const t of s.terrain)
+        if (navigable(s, f, t.hex) && !taken.has(key(t.hex))) map.set(key(t.hex), Paint.operation);
       return map;
     }
     if (deploying) s.deploymentZones.forEach((h) => map.set(key(h), Paint.deploy));
@@ -215,19 +241,25 @@ export default function Game() {
   );
 
   const nextShip = useCallback(
-    (step = 1) => {
+    (step = 1, hard = true) => {
       const now = ref.current;
       if (!now) return;
       if (now.activeFormationId) {
         const f = now.formations.find((x) => x.id === now.activeFormationId)!;
-        return select(f, visible(now, f));
+        select(f);
+        return hard ? look(f.position) : glance(f.position);
       }
-      const list = living(now, 'kryn').filter((f) => !f.activatedThisRound);
+      const list =
+        now.phase === 'deployment'
+          ? living(now, 'kryn')
+          : eligible(now).filter((f) => f.faction === 'kryn');
       if (!list.length) return;
       const i = list.findIndex((f) => f.id === selectedId);
-      select(list[(i + step + list.length) % list.length], true);
+      const next = list[(i + step + list.length) % list.length];
+      select(next);
+      (hard ? look : glance)(next.position);
     },
-    [ref, select, selectedId],
+    [glance, look, ref, select, selectedId],
   );
 
   const fire = useCallback(
@@ -235,7 +267,7 @@ export default function Game() {
       // Look between the two ships so the whole volley is on screen
       const a = selected!.position;
       const b = target.position;
-      look(line(a, b)[Math.round(distance(a, b) * 0.6)] ?? b);
+      glance(line(a, b)[Math.round(distance(a, b) * 0.6)] ?? b);
       if (
         order(() =>
           dispatch({
@@ -248,7 +280,7 @@ export default function Game() {
       )
         setTargetId(null);
     },
-    [dispatch, look, order, selected],
+    [dispatch, glance, order, selected],
   );
   const endActivation = useCallback(() => {
     if (commandable) order(() => dispatch({ type: 'END_ACTIVATION' }));
@@ -282,14 +314,14 @@ export default function Game() {
     if (!s) return;
     if (placing) {
       if (
-        dispatch({
-          type: 'DM_OVERRIDE',
-          change: {
-            reason: placing.reason,
-            formationId: placing.id,
-            position: h,
-          },
-        })
+        dispatch(
+          'id' in placing
+            ? {
+                type: 'DM_OVERRIDE',
+                change: { reason: placing.reason, formationId: placing.id, position: h },
+              }
+            : { type: 'REINFORCE', ...placing, at: h },
+        )
       )
         setPlacing(null);
       return;
@@ -333,7 +365,7 @@ export default function Game() {
     const seen = !!who && visible(now, who);
     if (seen && c.type !== 'END_ACTIVATION') {
       const target = c.type === 'FIRE' ? now.formations.find((f) => f.id === c.targetId) : null;
-      look(target?.position ?? who.position);
+      glance(target?.position ?? who.position);
       setEnemyLine(
         c.type === 'FIRE'
           ? `${who.name} fires on ${target!.name}`
@@ -351,10 +383,11 @@ export default function Game() {
         ref.current!,
         ref.current!.formations.find((f) => f.id === who.id)!,
       );
+    // A large hidden fleet should not cost the table a long wait
+    if (!seen && !surfaced) return 12;
     if (c.type === 'END_ACTIVATION') return 60;
-    if (!seen && !surfaced) return 70;
     return c.type === 'FIRE' ? 1700 : c.type === 'MOVE' ? 1150 : c.type === 'ACTIVATE' ? 450 : 1000;
-  }, [dispatch, look, ref]);
+  }, [dispatch, glance, ref]);
   const enemyTurn = s?.phase === 'battle_concordance_activation' && !s.paused;
   const pace = useRef(1);
   pace.current = still ? 0.35 : 1 / speed;
@@ -365,7 +398,7 @@ export default function Game() {
       await pause(500 * pace.current);
       for (
         let i = 0;
-        i < 60 && ref.current?.phase === 'battle_concordance_activation' && !ref.current.paused;
+        i < 600 && ref.current?.phase === 'battle_concordance_activation' && !ref.current.paused;
         i++
       ) {
         const wait = step();
@@ -376,23 +409,20 @@ export default function Game() {
       setEnemyLine('');
     })();
   }, [enemyTurn, stepEnemy, step, ref]);
+  const upNext = useMemo(
+    () => (s && yourTurn ? (s.activeFormationId ?? eligible(s)[0]?.id) : null),
+    [s, yourTurn],
+  );
   useEffect(() => {
-    if (yourTurn && !enemyTurn) {
+    if (upNext) {
       const now = ref.current!;
       const cur = now.formations.find((f) => f.id === selectedId);
-      if (
-        now.activeFormationId ||
-        !cur ||
-        cur.faction !== 'kryn' ||
-        cur.activatedThisRound ||
-        cur.hull <= 0
-      )
-        nextShip(now.activeFormationId ? 0 : 1);
-      else look(cur.position);
+      if (cur && !now.activeFormationId && eligible(now).includes(cur)) glance(cur.position);
+      else nextShip(now.activeFormationId ? 0 : 1, false);
     }
     if (deploying && !selectedId) select(ref.current!.formations[0]);
     // Re-pick only when the turn passes, not on every order.
-  }, [yourTurn, deploying, s?.round, s?.gameId]);
+  }, [upNext, deploying, s?.round, s?.gameId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -411,7 +441,8 @@ export default function Game() {
         setPlacing(null);
       }
       if (k === 't') setTop((v) => !v);
-      if (k === 'f' && selected) look(selected.position, 26);
+      if (k === 'c') view.nudge?.('chart');
+      if (k === 'f' && selected) look(selected.position, 30);
       if (
         k === 'tab' &&
         yourTurn &&
@@ -446,6 +477,8 @@ export default function Game() {
     battle.leave();
   };
 
+  const mover = s && upNext ? s.formations.find((f) => f.id === upNext) : null;
+  const moverCaptain = s && mover ? captainOf(s, mover) : null;
   const target =
     s?.formations.find((f) => f.id === targetId && f.hull > 0 && visible(s, f)) ?? null;
   const hoverPath = hover && routes.get(key(hover));
@@ -455,12 +488,7 @@ export default function Game() {
     neighbors(hover)
       .concat(hover)
       .some((h) =>
-        s.sites.some(
-          (x) =>
-            x.state === 'open' &&
-            equal(x.hex, h) &&
-            s.terrain.find((t) => equal(t.hex, h))?.charted,
-        ),
+        s.sites.some((x) => x.state === 'open' && equal(x.hex, h) && tileAt(s, h)?.charted),
       );
   const prompt = !s
     ? ''
@@ -477,7 +505,9 @@ export default function Game() {
               : hoverPath && hover
                 ? `Sail to ${gridRef(hover)}${atHover ? '. A discovery is within reach there' : ''}`
                 : !commandable
-                  ? 'Choose a ship that has not acted.'
+                  ? s.settings.turnOrder === 'initiative' && mover
+                    ? `Waiting on ${mover.name}. Press Tab to go there.`
+                    : 'Choose a ship that has not acted.'
                   : !canAct
                     ? 'No actions left. End this activation.'
                     : target && targets.has(target.id)
@@ -535,6 +565,11 @@ export default function Game() {
             </div>
             <Wind s={s} />
             <p className={`prompt ${enemyTurn ? 'foe' : ''}`} aria-live="polite">
+              {moverCaptain && !placing && !s.paused && (
+                <b style={{ color: PLAYER_COLORS[moverCaptain.slot - 1] }}>
+                  {playerName(moverCaptain)}, {mover!.name} is yours.{' '}
+                </b>
+              )}
               {prompt}
             </p>
             {enemyTurn && stepEnemy && (
@@ -566,21 +601,16 @@ export default function Game() {
               <Icon name="threat" />
             </button>
             <button
-              className={`icon ${top ? 'on' : ''}`}
-              aria-pressed={top}
-              onClick={() => setTop(!top)}
-              title="Look straight down (T)"
-              aria-label="Look straight down"
-            >
-              <Icon name="map" />
-            </button>
-            <button
               className="icon"
               onClick={() => setMuted(sound.toggleMute())}
               title={muted ? 'Sound on' : 'Sound off'}
               aria-label={muted ? 'Turn sound on' : 'Turn sound off'}
             >
               <Icon name={muted ? 'mute' : 'sound'} />
+            </button>
+            <button onClick={() => setModal('players')}>
+              <Icon name="people" />
+              Players
             </button>
             <button onClick={() => setModal('dm')}>DM</button>
             <button
@@ -619,6 +649,9 @@ export default function Game() {
                 <button onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}>
                   Animation speed: {speed}×
                 </button>
+                <button onClick={() => setFollowing(!following)}>
+                  Camera follows the action: {following ? 'on' : 'off'}
+                </button>
                 <button onClick={() => setStill(!still)}>
                   {still ? 'Turn motion on' : 'Reduce motion'}
                 </button>
@@ -628,6 +661,17 @@ export default function Game() {
               </div>
             )}
           </header>
+          {s.phase.startsWith('battle_') && s.settings.turnOrder === 'initiative' && (
+            <InitiativeBar
+              s={s}
+              onEdit={() => setModal('initiative')}
+              onPick={(f) => {
+                if (f.faction === 'kryn') select(f);
+                else setTargetId(f.id);
+                look(f.position);
+              }}
+            />
+          )}
           <Roster
             s={s}
             selectedId={target?.id ?? selected?.id ?? null}
@@ -640,9 +684,19 @@ export default function Game() {
             }}
           />
           <div className="right">
-            <Orders s={s} selected={selected ?? undefined} onLook={(h) => look(h)} />
+            <Orders s={s} selected={selected ?? undefined} />
             {target && <EnemyCard s={plan!} foe={target} from={canAct ? ready : null} />}
           </div>
+          <CameraPad
+            top={top}
+            onTop={() => setTop(!top)}
+            onFind={() => {
+              const f = mover ?? selected;
+              if (!f) return;
+              if (f.faction === 'kryn' && f.id !== selectedId) select(f);
+              look(f.position, 34);
+            }}
+          />
           <Log s={s} />
           {selected && ready && (
             <div className="deck panel">
@@ -718,6 +772,11 @@ export default function Game() {
                   onSite={setSite}
                   onRaid={() => setModal('raid')}
                   onEnd={endActivation}
+                  onWait={
+                    s.settings.turnOrder === 'initiative' && !s.activeFormationId
+                      ? () => dispatch({ type: 'WAIT', formationId: selected.id })
+                      : undefined
+                  }
                 />
               ) : (
                 <section className="orders-row idle">
@@ -728,7 +787,9 @@ export default function Game() {
                         ? `${selected.name} has acted this round.`
                         : s.activeFormationId
                           ? 'Another ship is mid-activation.'
-                          : ''}
+                          : mover
+                            ? `${mover.name} acts first.`
+                            : ''}
                   </p>
                   {yourTurn && (
                     <button className="primary" onClick={() => nextShip()}>
@@ -779,8 +840,19 @@ export default function Game() {
             setModal(null);
             setPlacing({ id, reason });
           }}
+          onReinforce={(faction, archetype) => {
+            setModal(null);
+            setPlacing({ faction, archetype });
+          }}
+          onPlayers={() => setModal('players')}
           ask={(q, yes, go) => setConfirm({ q, yes, go })}
         />
+      )}
+      {modal === 'players' && s && (
+        <PlayersDialog s={s} dispatch={dispatch} onClose={() => setModal(null)} />
+      )}
+      {modal === 'initiative' && s && (
+        <InitiativeDialog s={s} dispatch={dispatch} onClose={() => setModal(null)} />
       )}
       {modal === 'help' && <Help onClose={() => setModal(null)} />}
       {station && selected && s && (

@@ -266,8 +266,8 @@ svg {
   display: grid;
   gap: 10px;
   padding: 10px;
-  grid-template: auto minmax(0, 1fr) auto / 214px minmax(0, 1fr) 250px;
-  grid-template-areas: 'bar bar bar' 'roster . right' 'log deck deck';
+  grid-template: auto auto minmax(0, 1fr) auto / 214px minmax(0, 1fr) 250px;
+  grid-template-areas: 'bar bar bar' 'turns turns turns' 'roster pad right' 'log deck deck';
 }
 .hud > * {
   pointer-events: auto;
@@ -344,6 +344,9 @@ svg {
 .roster h2 {
   font-size: 21px;
   margin: 0 4px 5px;
+}
+.roster h2 small {
+  font: 500 15px var(--body);
 }
 .roster h2.foe {
   margin-top: 11px;
@@ -452,7 +455,9 @@ svg {
   gap: 8px;
 }
 .chart {
-  display: block;
+  position: relative;
+  overflow: hidden;
+  touch-action: none;
   width: 100%;
   border-radius: 4px;
   background: #2d2748;
@@ -742,6 +747,243 @@ kbd {
   background: var(--ink);
 }
 
+/* Camera */
+.pad {
+  grid-area: pad;
+  justify-self: end;
+  align-self: end;
+  display: grid;
+  gap: 3px;
+  padding: 4px;
+}
+.pad .icon {
+  width: 34px;
+  min-height: 34px;
+  padding: 5px;
+  background: none;
+  border-color: transparent;
+}
+.pad .icon:hover {
+  background: var(--ink-3);
+}
+.pad .icon.on {
+  background: var(--violet);
+}
+.chart canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Initiative */
+.turns {
+  grid-area: turns;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+}
+.turns ol {
+  flex: 1;
+  display: flex;
+  gap: 5px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent);
+}
+.turns li {
+  flex: none;
+}
+.turns li button {
+  height: 40px;
+  padding: 2px 10px 2px 7px;
+  gap: 8px;
+  background: var(--ink-2);
+  border-color: transparent;
+  border-bottom: 3px solid var(--own, var(--violet));
+  text-align: left;
+}
+.turns li button.concordance {
+  border-bottom-color: var(--ember);
+}
+.turns li button.live {
+  background: var(--own, var(--moon));
+  color: var(--ink);
+}
+.turns li button.live.concordance {
+  background: var(--ember);
+}
+.turns li button.live small {
+  color: inherit;
+}
+.turns em {
+  font: 500 23px/1 var(--display);
+  min-width: 22px;
+  text-align: center;
+}
+.turns span {
+  display: grid;
+  line-height: 1.05;
+  max-width: 128px;
+}
+.turns b,
+.turns small {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.turns .unseen,
+.turns .next {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 11px;
+  color: var(--dim);
+  font: 500 22px/1 var(--display);
+  background: var(--ink-2);
+  border-radius: 4px;
+}
+.turns .next {
+  background: none;
+  font-size: 19px;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+}
+.rolls {
+  display: grid;
+  gap: 5px;
+}
+.rolls li {
+  padding: 4px 6px 4px 11px;
+  border-left: 5px solid var(--own, var(--violet));
+  background: var(--ink-3);
+  border-radius: 3px;
+}
+.rolls li.concordance {
+  border-left-color: var(--ember);
+}
+.rolls label {
+  grid-template-columns: 1fr 84px;
+  align-items: center;
+  font-size: 16px;
+}
+.rolls span {
+  display: grid;
+  line-height: 1.15;
+}
+.rolls input {
+  text-align: center;
+  font-size: 19px;
+}
+
+/* Players and fleets */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.swatch {
+  flex: none;
+  width: 24px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  font: 700 14px/1 var(--body);
+  color: var(--ink);
+  background: var(--own, var(--line));
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.seats {
+  display: grid;
+  gap: 5px;
+}
+.seat {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1.6fr) minmax(0, 0.7fr) minmax(0, 1fr);
+  gap: 5px 10px;
+  align-items: center;
+}
+.seat.head {
+  font-size: 14px;
+  color: var(--dim);
+}
+.split {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.captains {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 8px;
+}
+.captains label {
+  padding: 8px 10px;
+  background: var(--ink-3);
+  border-radius: 4px;
+  gap: 6px;
+}
+.captains span {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  column-gap: 9px;
+  align-items: center;
+  line-height: 1.1;
+  font-size: 16px;
+}
+.captains .swatch {
+  grid-row: 1 / 3;
+}
+.fleets {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px 30px;
+}
+.fleets section {
+  display: grid;
+  gap: 9px;
+  align-content: start;
+}
+.fleets h2 {
+  font-size: 28px;
+}
+.fleets h2 b {
+  color: var(--violet);
+}
+.fleets .concordance h2 b {
+  color: var(--ember);
+}
+.sizes button {
+  flex: 1;
+}
+.fleets li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 36px 30px 36px;
+  gap: 6px;
+  align-items: center;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.fleets li span {
+  display: grid;
+  line-height: 1.15;
+}
+.fleets li button {
+  font-size: 20px;
+  padding: 0;
+}
+.fleets output {
+  text-align: center;
+  font: 500 26px/1 var(--display);
+}
+.reinforce select {
+  width: auto;
+  flex: 1;
+  min-width: 180px;
+}
+
 /* In-world labels */
 .tag {
   width: max-content;
@@ -784,6 +1026,39 @@ kbd {
 }
 .tag.spent {
   opacity: 0.6;
+}
+/* How a player finds their own ship: a chip of their colour, and their name under the ship's */
+.tag s {
+  display: none;
+}
+.tag span {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--own);
+  font-weight: 700;
+}
+.tag.brief span {
+  display: none;
+}
+.tag.speck {
+  min-width: 0;
+}
+.tag.speck > * {
+  display: none;
+}
+.tag.speck s {
+  display: block;
+  width: 13px;
+  height: 15px;
+  background: var(--own);
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+.tag.speck.on s {
+  width: 21px;
+  height: 24px;
+}
+.tag.speck em {
+  display: none;
 }
 .tag.brief b {
   display: none;
@@ -1176,6 +1451,15 @@ summary {
   .orders {
     gap: 5px;
   }
+  .pad {
+    grid-template-columns: repeat(2, auto);
+  }
+  .goals li,
+  .gate,
+  .orders .quiet {
+    font-size: 13.5px;
+    line-height: 1.15;
+  }
   .goals {
     gap: 2px;
   }
@@ -1205,16 +1489,33 @@ summary {
   .gun {
     min-height: 42px;
   }
+  .crew {
+    padding-top: 7px;
+  }
+  .crew small {
+    display: none;
+  }
+  .crew button {
+    min-height: 32px;
+    padding: 2px 8px;
+  }
   .ship h2 {
     font-size: 23px;
   }
 }
 @media (max-width: 860px) {
   .hud {
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 170px;
-    grid-template-areas: 'bar bar' '. right' 'deck deck';
+    grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) 170px;
+    grid-template-areas: 'bar bar' 'turns turns' 'pad right' 'deck deck';
     padding: 6px;
     gap: 6px;
+  }
+  /* Fingers already pinch, twist and drag */
+  .pad {
+    grid-template-columns: auto;
+  }
+  .pad .icon:nth-child(-n + 4) {
+    display: none;
   }
   .roster,
   .log:not(.open) {

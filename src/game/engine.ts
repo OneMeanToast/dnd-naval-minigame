@@ -1,12 +1,13 @@
 import {
+  Archetype,
   BattleOutcome,
+  Faction,
   Command,
   Formation,
   GameState,
   Hex,
   Site,
   StatusKind,
-  Terrain,
   Tile,
   Weapon,
 } from './types';
@@ -24,9 +25,12 @@ import {
   gridRef,
   COMPASS,
   toOffset,
+  fromOffset,
 } from './hex';
-import { createGame, formation, PREPARATIONS } from './scenarios';
-import { crewDC, MAX_AP, STATIONS } from './crew';
+import { LAND } from './archipelago';
+import { CLASSES, fleetSize, formation, MOST_PER_CLASS, MOST_PER_SIDE } from './fleets';
+import { createGame, PREPARATIONS, startLine } from './scenarios';
+import { crewDC, crewName, MAX_AP, STATIONS } from './crew';
 import { SITES } from './sites';
 import { EFFECTS, makeEncounter, operationReason } from './operations';
 export const living = (s: GameState, faction?: string) =>
@@ -62,15 +66,27 @@ export function tileAt(s: GameState, h: Hex): Tile | undefined {
   return col < 0 || col >= s.width || row < 0 ? undefined : s.terrain[row * s.width + col];
 }
 export const terrainAt = (s: GameState, h: Hex) => tileAt(s, h)?.terrain;
-const LAND: Terrain[] = ['volcanic_island', 'reef', 'coastal_battery'];
+/**
+ * The chart is thousands of hexes and most orders change none of them, so a command shares the old
+ * one until it first alters a hex, and only then takes a copy.
+ */
+let ownChart: Tile[] | null = null;
+function setTile(s: GameState, h: Hex, patch: Partial<Tile>) {
+  const { col, row } = toOffset(h);
+  const i = row * s.width + col;
+  if (s.terrain !== ownChart) ownChart = s.terrain = [...s.terrain];
+  s.terrain[i] = { ...s.terrain[i], ...patch };
+}
 /** Record everything a lookout at `from` can see within `range`. Islands hide what is behind them. */
 export function chart(s: GameState, from: Hex, range: number, throughIslands = false) {
   for (const h of radius(from, range)) {
     const tile = tileAt(s, h);
-    if (tile && !tile.charted && (throughIslands || los(s, from, h))) tile.charted = true;
+    if (tile && !tile.charted && (throughIslands || los(s, from, h)))
+      setTile(s, h, { charted: true });
   }
 }
-export const sightRange = (f: Formation) => (f.archetype === 'interceptor' ? 10 : 8);
+export const sightRange = (f: Formation) =>
+  f.archetype === 'interceptor' || f.archetype === 'hunter' ? 12 : 9;
 const chartFleet = (s: GameState) =>
   living(s, 'kryn').forEach((f) => chart(s, f.position, sightRange(f)));
 export function los(s: GameState, a: Hex, b: Hex) {
@@ -85,7 +101,7 @@ export function visible(s: GameState, f: Formation, viewer: 'kryn' | 'concordanc
     reveal ||
     living(s, viewer).some(
       (a) =>
-        distance(a.position, f.position) <= (has(f, 'veiled') ? 2 : 8) &&
+        distance(a.position, f.position) <= (has(f, 'veiled') ? 2 : sightRange(a)) &&
         los(s, a.position, f.position),
     )
   );
@@ -94,10 +110,22 @@ export function visible(s: GameState, f: Formation, viewer: 'kryn' | 'concordanc
 export const underSail = (f: Formation) => f.faction === 'kryn' && !f.static;
 export const fairWind = (s: GameState, f: Formation) =>
   underSail(f) && [0, 1, 5].includes((f.facing - s.wind + 6) % 6);
+/** With no enemy sighted this close, a ship crowds on sail and covers far more water. */
+export const CLEAR_WATER = 12;
+export const FULL_SAIL = 6;
+export const atFullSail = (s: GameState, f: Formation) =>
+  !f.static &&
+  !living(s, f.faction === 'kryn' ? 'concordance' : 'kryn').some(
+    (e) => distance(e.position, f.position) <= CLEAR_WATER && visible(s, e, f.faction),
+  );
 export function moveAllowance(s: GameState, f: Formation) {
   return Math.max(
     1,
-    f.speed - (has(f, 'slowed') ? 1 : 0) + (has(f, 'swift') ? 1 : 0) + (fairWind(s, f) ? 1 : 0),
+    f.speed -
+      (has(f, 'slowed') ? 1 : 0) +
+      (has(f, 'swift') ? 1 : 0) +
+      (fairWind(s, f) ? 1 : 0) +
+      (atFullSail(s, f) ? FULL_SAIL : 0),
   );
 }
 export function moveCost(s: GameState, f: Formation, to: Hex, from: Hex = f.position) {
@@ -106,17 +134,18 @@ export function moveCost(s: GameState, f: Formation, to: Hex, from: Hex = f.posi
   const headwind = underSail(f) && dir === (s.wind + 3) % 6;
   return (terrainAt(s, to) === 'rough_sea' ? 2 : 1) + (comingAbout || headwind ? 1 : 0);
 }
-export function passable(s: GameState, f: Formation, h: Hex) {
+/** Whether this class of ship can float here at all, never mind who is in the way. */
+export function navigable(s: GameState, f: Formation, h: Hex) {
   const t = terrainAt(s, h);
-  return (
-    !!t &&
-    !LAND.includes(t) &&
-    !(t === 'narrow_channel' && f.archetype === 'line') &&
-    !living(s).some((o) => o.id !== f.id && equal(o.position, h))
-  );
+  return !!t && !LAND.includes(t) && !(t === 'narrow_channel' && f.archetype === 'line');
+}
+export function passable(s: GameState, f: Formation, h: Hex) {
+  return navigable(s, f, h) && !living(s).some((o) => o.id !== f.id && equal(o.position, h));
 }
 export function reachable(s: GameState, f: Formation) {
   const limit = moveAllowance(s, f);
+  const occupied = new Set(living(s).map((o) => key(o.position)));
+  const open = (h: Hex) => navigable(s, f, h) && !occupied.has(key(h));
   const paths = new Map<string, Hex[]>();
   const costs = new Map<string, number>([[key(f.position), 0]]);
   const queue = [f.position];
@@ -126,7 +155,7 @@ export function reachable(s: GameState, f: Formation) {
     const h = queue.shift()!;
     for (const n of neighbors(h)) {
       const cost = costs.get(key(h))! + moveCost(s, f, n, h);
-      if (cost > limit || !passable(s, f, n) || cost >= (costs.get(key(n)) ?? Infinity)) continue;
+      if (cost > limit || !open(n) || cost >= (costs.get(key(n)) ?? Infinity)) continue;
       costs.set(key(n), cost);
       paths.set(key(n), [...(paths.get(key(h)) ?? []), n]);
       queue.push(n);
@@ -148,6 +177,9 @@ export function targetReason(s: GameState, a: Formation, b: Formation, w: Weapon
   if (!los(s, a.position, b.position)) return 'Island or battery blocks line of sight.';
   return null;
 }
+/** The weather and story beats repeat every six rounds, so long battles never go quiet. */
+export const forecast = (round: number) =>
+  ([null, null, 'ash', 'storms', 'insight', 'current'] as const)[round % 6];
 export function attackModifiers(s: GameState, a: Formation, b: Formation) {
   const stern = bearing(b.position, a.position) === (b.facing + 3) % 6 ? 2 : 0;
   const cover = terrainAt(s, b.position) === 'arcane_storm' || has(b, 'veiled') ? 3 : 0;
@@ -156,7 +188,7 @@ export function attackModifiers(s: GameState, a: Formation, b: Formation) {
     cover -
     (a.morale < 35 ? 2 : 0) -
     (has(a, 'exposed') ? 1 : 0) -
-    (s.round === 2 && distance(a.position, b.position) > 3 ? 2 : 0) +
+    (forecast(s.round) === 'ash' && distance(a.position, b.position) > 3 ? 2 : 0) +
     (has(b, 'exposed') ? 2 : 0) +
     (has(a, 'aimed') ? 5 : 0)
   );
@@ -179,25 +211,119 @@ function status(f: Formation, kind: StatusKind, rounds: number) {
   if (e) e.rounds = Math.max(e.rounds, rounds);
   else f.statusEffects.push({ kind, rounds });
 }
-export function nextPrompt(s: GameState) {
-  if (s.paused) return 'Battle paused. Resume from the top bar.';
-  if (s.phase === 'encounter_paused')
-    return 'Resolve the Foundry encounter, then confirm its strategic effect.';
-  if (s.phase === 'deployment')
-    return 'Position your fleet in the highlighted starting zone, then begin battle.';
-  if (s.phase === 'outcome') return 'Review and export the final-dungeon consequences.';
-  if (s.phase === 'battle_concordance_activation')
-    return 'Step the Concordance AI, or resolve its full activation.';
-  if (s.activeFormationId) return 'Spend remaining AP, then end this formation’s activation.';
-  return 'Select an eligible Kryn formation and activate it.';
+/** Living ships in the order they act: highest count first, the Kryn winning ties. */
+export const turnOrder = (s: GameState) =>
+  living(s).sort(
+    (a, b) =>
+      b.initiative - a.initiative ||
+      Number(b.faction === 'kryn') - Number(a.faction === 'kryn') ||
+      s.formations.indexOf(a) - s.formations.indexOf(b),
+  );
+/** Ships that may be activated right now. A player with several ships picks which goes first. */
+export function eligible(s: GameState) {
+  const waiting = turnOrder(s).filter((f) => !f.activatedThisRound);
+  if (s.settings.turnOrder === 'sides') {
+    const side = s.phase === 'battle_concordance_activation' ? 'concordance' : 'kryn';
+    return waiting.filter((f) => f.faction === side);
+  }
+  const [next] = waiting;
+  return waiting.filter(
+    (f) =>
+      f === next ||
+      (next.captain !== null && f.captain === next.captain && f.initiative === next.initiative),
+  );
+}
+const phaseOf = (f: Formation) =>
+  f.faction === 'kryn' ? 'battle_kryn_activation' : 'battle_concordance_activation';
+/** Hands the turn to whoever is next, after anything that could have changed who that is. */
+function settle(s: GameState) {
+  if (!s.phase.startsWith('battle_') || s.activeFormationId || s.outcome) return;
+  const waiting = turnOrder(s).filter((f) => !f.activatedThisRound);
+  if (!waiting.length) return roundEnd(s);
+  if (s.settings.turnOrder === 'initiative') s.phase = phaseOf(waiting[0]);
+  else if (!eligible(s).length) s.phase = phaseOf(waiting[0]);
+}
+const HANDLING: Record<Archetype, number> = {
+  interceptor: 4,
+  hunter: 4,
+  command: 3,
+  interdictor: 2,
+  ward: 2,
+  line: 1,
+  transport: 0,
+  battery: 0,
+};
+function rollInitiative(s: GameState, ships: Formation[]) {
+  const rolled = new Map<number, number>();
+  for (const f of ships) {
+    const player = s.players.find((p) => p.slot === f.captain);
+    if (!player) f.initiative = die(s, 20) + HANDLING[f.archetype];
+    else {
+      if (!rolled.has(player.slot)) {
+        const ashore = s.formations.find((x) => x.captain === player.slot && !ships.includes(x));
+        rolled.set(player.slot, ashore?.initiative ?? die(s, 20) + player.bonus);
+      }
+      f.initiative = rolled.get(player.slot)!;
+    }
+  }
+}
+/** A ship joining a battle already under way: it takes its place in the order next round. */
+function enlist(s: GameState, faction: Faction, archetype: Archetype, at?: Hex) {
+  const n =
+    1 + s.formations.filter((f) => f.faction === faction && f.archetype === archetype).length;
+  const edge = fromOffset(faction === 'kryn' ? 1 : s.width - 2, Math.floor(s.height / 2));
+  const f = formation(faction, archetype, n, at ?? edge);
+  if (f.static) throw Error('Batteries are built into the coast and cannot arrive by sea.');
+  if (at) {
+    if (!passable(s, f, at)) throw Error('Choose an empty sea hex for the new ship.');
+  } else {
+    const spot = radius(edge, 30)
+      .sort((a, b) => distance(a, edge) - distance(b, edge))
+      .find((h) => passable(s, f, h));
+    if (!spot) throw Error('There is no room at the edge of the chart.');
+    f.position = f.post = spot;
+  }
+  if (faction === 'concordance') f.hull = f.maxHull = Math.round(f.maxHull * hullScale(s));
+  else if (s.preparations.includes('reinforcement')) f.hull = f.maxHull += 20;
+  s.formations.push(f);
+  if (s.phase.startsWith('battle_')) {
+    rollInitiative(s, [f]);
+    f.activatedThisRound = true;
+  }
+  if (faction === 'kryn') {
+    s.initialKryn++;
+    chart(s, f.position, sightRange(f));
+  }
+  return f;
+}
+const hullScale = (s: GameState) =>
+  s.settings.difficulty === 'story' ? 0.75 : s.settings.difficulty === 'hard' ? 1.2 : 1;
+/** Rebuilds the board for a changed fleet, keeping the table's choices and who commands what. */
+function remuster(s: GameState, fleets: GameState['fleets']) {
+  const fresh = createGame(s.scenarioId, s.seed, fleets);
+  const captains = new Map(s.formations.map((f) => [f.id, f.captain]));
+  fresh.formations.forEach((f) => (f.captain = captains.get(f.id) ?? null));
+  Object.assign(s, {
+    ...fresh,
+    phase: s.phase,
+    campaign: s.campaign,
+    preparations: s.preparations,
+    settings: s.settings,
+    specialOperationsRemaining: s.settings.operationBudget,
+    players: s.players,
+    commands: s.commands,
+    eventLog: s.eventLog,
+  });
 }
 function setup(s: GameState) {
   if (s.setupApplied) return;
   const c = s.campaign;
   s.defenseCharges =
     c.crucibleStatus === 'operational' ? 3 : c.crucibleStatus === 'liberated' ? 1 : 0;
+  // On the great chart nobody reaches the eastern channel early, so reserves come later too
   s.reservesRound =
-    c.khedrisilPosture === 'disrupted' ? 6 : c.khedrisilPosture === 'fixated_on_aerenya' ? 7 : 4;
+    (c.khedrisilPosture === 'disrupted' ? 6 : c.khedrisilPosture === 'fixated_on_aerenya' ? 7 : 4) +
+    (s.width > 60 ? 4 : 0);
   if (c.khedrisilPosture === 'severely_weakened') {
     s.defenseCharges = 0;
     living(s, 'concordance').forEach((f) => {
@@ -224,8 +350,7 @@ function setup(s: GameState) {
     s.revealRounds = 2;
     living(s, 'kryn').forEach((f) => (f.abilityCharges.disruption_pulse += 1));
   }
-  const mult =
-    s.settings.difficulty === 'story' ? 0.75 : s.settings.difficulty === 'hard' ? 1.2 : 1;
+  const mult = hullScale(s);
   living(s, 'concordance').forEach((f) => {
     f.maxHull = Math.round(f.maxHull * mult);
     f.hull = f.maxHull;
@@ -242,10 +367,8 @@ function setup(s: GameState) {
       if (battery) status(battery, 'disabled', 3);
     }
     if (prep === 'covert_infiltration') {
-      const maxCol = s.width > 20 ? 6 : 4;
-      s.deploymentZones = s.terrain
-        .filter((t) => toOffset(t.hex).col <= maxCol && !LAND.includes(t.terrain))
-        .map((t) => t.hex);
+      const west = Math.max(...s.deploymentZones.map((h) => toOffset(h).col));
+      s.deploymentZones = startLine(s.terrain, west + 4);
     }
     if (prep === 'aeorian_exploitation')
       living(s, 'kryn').forEach(
@@ -289,12 +412,12 @@ function shiftIslands(s: GameState, reason?: string): number {
     clusters.push(group);
   }
   if (!clusters.length) return 0;
-  const minCol = s.width > 20 ? 6 : 2,
+  const minCol = 6,
     maxCol = s.width - 4,
     minRow = 1,
     maxRow = s.height - 2;
   const sites = new Set(s.sites.map((site) => key(site.hex)));
-  const targetCount = Math.min(clusters.length, s.width > 20 ? 3 : 1);
+  const targetCount = Math.min(clusters.length, s.width > 60 ? 8 : 2);
   const pool = [...clusters];
   let shifted = 0;
   const compass = ['East', 'Southeast', 'Southwest', 'West', 'Northwest', 'Northeast'];
@@ -350,13 +473,13 @@ function shiftIslands(s: GameState, reason?: string): number {
       // Commit atomic cluster shift + safe ship displacement
       for (const h of cluster) {
         if (!nextKeys.has(key(h))) {
-          const c = byKey.get(key(h));
-          if (c) c.terrain = 'open_sea';
+          setTile(s, h, { terrain: 'open_sea' });
+          byKey.set(key(h), tileAt(s, h)!);
         }
       }
       for (const h of nextHexes) {
-        const c = byKey.get(key(h));
-        if (c) c.terrain = 'volcanic_island';
+        setTile(s, h, { terrain: 'volcanic_island' });
+        byKey.set(key(h), tileAt(s, h)!);
       }
       for (const ship of displaced) {
         const esc = escapes.get(ship.id)!;
@@ -384,7 +507,9 @@ function shiftIslands(s: GameState, reason?: string): number {
   return shifted;
 }
 function evaluate(s: GameState, endRound = false) {
-  const obj = (id: string) => s.objectives.find((o) => o.id === id)!;
+  // Fleets without a flagship or batteries have no such objective; marking a stand-in is harmless
+  const obj = (id: string) =>
+    s.objectives.find((o) => o.id === id) ?? { complete: false, progress: 0, required: 1 };
   const batteries = s.formations.filter((f) => f.static);
   obj('battery').complete ||= batteries.some((f) => f.hull === 0 || has(f, 'disabled'));
   obj('command').complete ||= s.formations.some(
@@ -448,14 +573,15 @@ function roundEnd(s: GameState) {
     shiftIslands(s);
     if (s.outcome) return;
   }
-  if (s.round === 3) {
+  const beat = forecast(s.round);
+  if (beat === 'storms') {
     const storms = s.terrain.filter((t) => t.terrain === 'arcane_storm');
     for (const storm of storms) {
       const next = add(storm.hex, directions[die(s, 6) - 1]);
       const cell = tileAt(s, next);
-      if (cell?.terrain === 'open_sea') {
-        storm.terrain = 'open_sea';
-        cell.terrain = 'arcane_storm';
+      if (cell?.terrain === 'open_sea' && !s.sites.some((x) => equal(x.hex, next))) {
+        setTile(s, storm.hex, { terrain: 'open_sea' });
+        setTile(s, next, { terrain: 'arcane_storm' });
       }
     }
     log(
@@ -464,36 +590,39 @@ function roundEnd(s: GameState) {
       'story',
     );
   }
-  if (s.round === 4) {
+  if (beat === 'insight') {
     living(s, 'kryn').forEach((f) => (f.morale = Math.min(100, f.morale + 5)));
     log(s, 'Ruhl technical insight: +5 Kryn morale.', 'story');
   }
-  if (s.round === 5) {
+  if (beat === 'current') {
     living(s).forEach((f) => status(f, 'slowed', 1));
     log(s, 'Forecast adverse current: all formations slowed for this round.', 'story');
   }
   if (s.round >= s.reservesRound && !s.reservesArrived) {
-    const spawn = s.terrain.find(
-      (t) =>
-        toOffset(t.hex).col === s.width - 2 &&
-        t.terrain === 'open_sea' &&
-        !living(s).some((f) => equal(f.position, t.hex)),
+    // One hunter for a small squadron, more to match a larger enemy fleet
+    const n = Math.max(1, Math.round(fleetSize(s.fleets.concordance) / 6));
+    for (let i = 0; i < n; i++) enlist(s, 'concordance', 'hunter').activatedThisRound = false;
+    s.reservesArrived = true;
+    log(
+      s,
+      `${n === 1 ? 'A Concordance reserve hunter enters' : `${n} Concordance reserve hunters enter`} the eastern channel.`,
+      'story',
     );
-    if (spawn) {
-      const f = formation('c-reserve', 'concordance', 'hunter', spawn.hex.q, spawn.hex.r);
-      s.formations.push(f);
-      s.reservesArrived = true;
-      log(s, 'Telegraphed Concordance reserve hunter enters the eastern channel.', 'story');
-    }
   }
-  s.storyEvent =
-    s.round === 2
-      ? 'Next round: the marked storm drifts one hex.'
-      : s.round === 4
-        ? 'Next round: adverse current slows all formations by 1.'
-        : `Concordance reserve due round ${s.reservesRound}${s.reservesArrived ? ' (arrived)' : ''}.`;
+  const ahead = forecast(s.round + 1);
+  s.storyEvent = ahead
+    ? {
+        ash: 'Next round: volcanic ash. Shots beyond 3 hexes take −2.',
+        storms: 'Next round: the storms drift one hex.',
+        insight: 'Next round: Ruhl steadies the fleet, +5 Kryn morale.',
+        current: 'Next round: an adverse current slows every ship by 1.',
+      }[ahead]
+    : s.reservesArrived
+      ? 'Clear weather ahead.'
+      : `Concordance reserves due round ${s.reservesRound}.`;
   s.phase = 'battle_kryn_activation';
   log(s, `Round ${s.round} begins. ${s.storyEvent}`, 'story');
+  settle(s);
 }
 function endActivation(s: GameState) {
   const f = s.formations.find((f) => f.id === s.activeFormationId);
@@ -503,13 +632,9 @@ function endActivation(s: GameState) {
   s.activeFormationId = null;
   evaluate(s);
   if (s.outcome) return;
-  const other = f.faction === 'kryn' ? 'concordance' : 'kryn';
-  const available = (side: string) => living(s, side).some((x) => !x.activatedThisRound);
-  if (available(other))
-    s.phase = other === 'kryn' ? 'battle_kryn_activation' : 'battle_concordance_activation';
-  else if (available(f.faction))
-    s.phase = f.faction === 'kryn' ? 'battle_kryn_activation' : 'battle_concordance_activation';
-  else roundEnd(s);
+  // Taking sides in turn: the other fleet answers. Otherwise settle() reads the order.
+  if (s.settings.turnOrder === 'sides')
+    s.phase = f.faction === 'kryn' ? 'battle_concordance_activation' : 'battle_kryn_activation';
 }
 function active(s: GameState, id: string, cost = 1) {
   const f = s.formations.find((f) => f.id === id);
@@ -611,9 +736,11 @@ function apply(s: GameState, c: Command) {
     case 'SET_SETTINGS':
       if (
         !['campaign_setup', 'war_council'].includes(s.phase) &&
-        Object.keys(c.patch).some((k) => !['fog', 'showIntent', 'shiftingIslands'].includes(k))
+        Object.keys(c.patch).some(
+          (k) => !['fog', 'showIntent', 'shiftingIslands', 'turnOrder', 'maxRounds'].includes(k),
+        )
       )
-        throw Error('Difficulty, pacing and budget lock at deployment.');
+        throw Error('Difficulty and raids lock at deployment.');
       Object.assign(s.settings, c.patch);
       if (c.patch.operationBudget !== undefined)
         s.specialOperationsRemaining = c.patch.operationBudget;
@@ -622,6 +749,90 @@ function apply(s: GameState, c: Command) {
       if (s.phase !== 'campaign_setup') throw Error('Invalid phase transition.');
       s.phase = 'war_council';
       break;
+    case 'BACK_TO_CAMPAIGN':
+      if (s.phase !== 'war_council') throw Error('Invalid phase transition.');
+      s.phase = 'campaign_setup';
+      break;
+    case 'SET_FLEET': {
+      if (!['campaign_setup', 'war_council'].includes(s.phase))
+        throw Error('Fleets are set before deployment. Send reinforcements instead.');
+      const fleet = Object.fromEntries(
+        CLASSES[c.faction].map((a) => [a, Math.round(c.fleet[a] ?? 0)]),
+      );
+      if (Object.values(fleet).some((n) => !(n >= 0 && n <= MOST_PER_CLASS)))
+        throw Error(`A side can bring up to ${MOST_PER_CLASS} of each class.`);
+      if (fleetSize(fleet) > MOST_PER_SIDE)
+        throw Error(`A side can bring up to ${MOST_PER_SIDE} ships in all.`);
+      if (c.faction === 'kryn' && !fleet.transport)
+        throw Error('The Kryn need at least one assault transport.');
+      if (c.faction === 'concordance' && fleetSize(fleet) === 0)
+        throw Error('Give the Kryn at least one enemy to face.');
+      remuster(s, { ...s.fleets, [c.faction]: fleet });
+      break;
+    }
+    case 'SET_PLAYER': {
+      const player = s.players.find((p) => p.slot === c.slot);
+      if (!player) throw Error('There are eight player slots.');
+      if (c.patch.name !== undefined) player.name = c.patch.name.trim().slice(0, 40);
+      if (c.patch.bonus !== undefined) player.bonus = c.patch.bonus;
+      if (c.patch.station !== undefined) {
+        // One player to a station: claiming it relieves whoever had it
+        for (const p of s.players)
+          if (c.patch.station && p.station === c.patch.station) p.station = null;
+        player.station = c.patch.station;
+      }
+      break;
+    }
+    case 'ASSIGN': {
+      const f = s.formations.find((x) => x.id === c.formationId && x.faction === 'kryn');
+      if (!f) throw Error('Players command Kryn ships.');
+      if (c.slot !== null && !s.players.some((p) => p.slot === c.slot))
+        throw Error('There are eight player slots.');
+      // Mid-battle, a second ship joins the count its captain already acts on
+      const other = s.formations.find((x) => x.captain === c.slot && x.id !== f.id);
+      f.captain = c.slot;
+      if (c.slot !== null && other && s.phase.startsWith('battle_'))
+        f.initiative = other.initiative;
+      break;
+    }
+    case 'SET_INITIATIVE': {
+      if (!s.phase.startsWith('battle_')) throw Error('Initiative is rolled when battle begins.');
+      const ships = s.formations.filter((f) =>
+        c.formationId ? f.id === c.formationId : f.captain !== null && f.captain === c.slot,
+      );
+      if (!ships.length) throw Error('That player has no ship.');
+      ships.forEach((f) => (f.initiative = c.total));
+      break;
+    }
+    case 'WAIT': {
+      if (s.settings.turnOrder !== 'initiative' || s.activeFormationId)
+        throw Error('A ship can only wait before it has given an order.');
+      const f = eligible(s).find((x) => x.id === c.formationId);
+      if (!f) throw Error('It is not this ship’s turn.');
+      const waiting = turnOrder(s).filter((x) => !x.activatedThisRound && x.id !== f.id);
+      const behind = waiting.find((x) => x.initiative < f.initiative || x.captain !== f.captain);
+      if (!behind) throw Error('Nobody is left to wait for this round.');
+      // Slot in after that ship, squeezing between it and whoever follows
+      const after = waiting[waiting.indexOf(behind) + 1];
+      const gap = after ? Math.max(0, behind.initiative - after.initiative) : 1;
+      f.initiative = behind.initiative - (gap ? Math.min(0.5, gap / 2) : 0.001);
+      log(s, `${f.name} waits for ${behind.faction === 'kryn' ? behind.name : 'an opening'}.`);
+      break;
+    }
+    case 'REINFORCE': {
+      if (!s.phase.startsWith('battle_') && s.phase !== 'deployment')
+        throw Error('Reinforcements arrive once the fleet is deployed.');
+      if (!CLASSES[c.faction].includes(c.archetype)) throw Error('That side has no such ship.');
+      if (living(s, c.faction).length >= MOST_PER_SIDE + 10)
+        throw Error('That side already has as many ships as this sea can hold.');
+      const f = enlist(s, c.faction, c.archetype, c.at);
+      log(
+        s,
+        `DM: ${f.name} joins the ${c.faction === 'kryn' ? 'Kryn' : 'Concordance'}.`,
+        'override',
+      );
+      break;
+    }
     case 'SELECT_PREPARATIONS':
       if (s.phase !== 'war_council') throw Error('Preparations only during war council.');
       if (
@@ -644,26 +855,16 @@ function apply(s: GameState, c: Command) {
       break;
     case 'RESET_COUNCIL': {
       if (s.phase !== 'deployment') throw Error('Council reset is only available before battle.');
-      const fresh = createGame(s.scenarioId, s.seed);
-      fresh.campaign = s.campaign;
-      fresh.settings = s.settings;
-      fresh.specialOperationsRemaining = s.settings.operationBudget;
-      fresh.phase = 'war_council';
-      fresh.commands = s.commands;
-      fresh.eventLog = s.eventLog;
-      fresh.crew = s.crew;
-      Object.assign(s, fresh);
+      s.preparations = [];
+      remuster(s, s.fleets);
+      s.phase = 'war_council';
       break;
     }
     case 'AUTO_DEPLOY': {
       if (s.phase !== 'deployment') throw Error('Not in deployment.');
-      const original = createGame(s.scenarioId, s.seed);
       for (const f of living(s, 'kryn')) {
-        const o = original.formations.find((x) => x.id === f.id);
-        if (o) {
-          f.position = o.position;
-          f.facing = o.facing;
-        }
+        f.position = f.post;
+        f.facing = 0;
       }
       chartFleet(s);
       break;
@@ -683,15 +884,15 @@ function apply(s: GameState, c: Command) {
     case 'START_BATTLE':
       if (s.phase !== 'deployment') throw Error('Complete deployment first.');
       s.phase = 'battle_kryn_activation';
+      rollInitiative(s, s.formations);
       chartFleet(s);
       log(s, 'Assault begins. Open the corridor and deliver the transport.', 'story');
       break;
     case 'ACTIVATE': {
       if (!s.phase.startsWith('battle_') || s.activeFormationId)
         throw Error('Finish the current activation first.');
-      const side = s.phase === 'battle_kryn_activation' ? 'kryn' : 'concordance';
-      const f = living(s, side).find((f) => f.id === c.formationId && !f.activatedThisRound);
-      if (!f) throw Error('Formation is not eligible this round.');
+      const f = eligible(s).find((f) => f.id === c.formationId);
+      if (!f) throw Error('This ship is not eligible to act now.');
       s.activeFormationId = f.id;
       f.ap = has(f, 'disabled') ? 0 : 2;
       f.fired = [];
@@ -843,12 +1044,6 @@ function apply(s: GameState, c: Command) {
       evaluate(s);
       break;
     }
-    case 'SET_CREW': {
-      const seat = s.crew.find((x) => x.station === c.station);
-      if (!seat) throw Error('Unknown crew station.');
-      seat.name = c.name.trim().slice(0, 40);
-      break;
-    }
     case 'CREW_ACTION': {
       const seat = s.crew.find((x) => x.station === c.station);
       const f = s.formations.find((x) => x.id === c.formationId);
@@ -859,7 +1054,7 @@ function apply(s: GameState, c: Command) {
       if (seat.usedRound >= s.round) throw Error('This station has already acted this round.');
       seat.usedRound = s.round;
       const spec = STATIONS[c.station];
-      const who = seat.name || spec.label;
+      const who = crewName(s, c.station);
       const won = checkPassed(c.total, crewDC(s.settings), c.natural);
       if (won) crewEffect(s, f, c.station, c.natural === 20);
       else if (c.natural === 1) heal(f, 0, 0, -5);
@@ -1016,18 +1211,20 @@ export function applyCommand(
   state: GameState,
   command: Command,
 ): { state: GameState; events: GameState['eventLog']; error?: string } {
-  // Ships and objectives are deep-copied; the long append-only and per-hex lists are copied one
-  // level deep, which is all the rules ever modify and keeps long campaigns quick to save.
+  // Ships and objectives are deep-copied, the long append-only lists one level deep, and the chart
+  // only when an order changes it (see setTile), so long battles on a wide sea stay quick.
+  ownChart = null;
   const { terrain, commands, eventLog, deploymentZones, ...rest } = state;
   const copy: GameState = {
     ...structuredClone(rest),
-    terrain: terrain.map((t) => ({ ...t })),
+    terrain,
     commands: [...commands],
     eventLog: [...eventLog],
     deploymentZones,
   };
   try {
     apply(copy, command);
+    settle(copy);
     copy.commands.push(structuredClone(command));
     delete copy.lastError;
     return { state: copy, events: copy.eventLog.slice(state.eventLog.length) };

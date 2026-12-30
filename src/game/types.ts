@@ -1,5 +1,18 @@
 export type Hex = { q: number; r: number };
 export type Faction = 'kryn' | 'concordance';
+export type Archetype =
+  'transport' | 'line' | 'ward' | 'interceptor' | 'command' | 'interdictor' | 'hunter' | 'battery';
+/** How many ships of each class a side brings. */
+export type Fleet = Partial<Record<Archetype, number>>;
+/** One of up to eight people at the table. A seat with no name is empty. */
+export type Player = {
+  slot: number;
+  name: string;
+  /** Added to the d20 when initiative is rolled for this player. */
+  bonus: number;
+  /** The crew station this player also works, if any. */
+  station: Station | null;
+};
 export type Phase =
   | 'campaign_setup'
   | 'war_council'
@@ -34,8 +47,8 @@ export type Site = {
   state: 'open' | 'success' | 'failure';
 };
 export type Station = 'captain' | 'helm' | 'gunner' | 'arcanist' | 'bosun' | 'lookout';
-/** One seat per player. usedRound is the last round this station acted. */
-export type CrewSeat = { station: Station; name: string; usedRound: number };
+/** usedRound is the last round this station acted. Whoever works it is on the player's own seat. */
+export type CrewSeat = { station: Station; usedRound: number };
 export type StatusKind =
   | 'burning'
   | 'slowed'
@@ -71,9 +84,14 @@ export type Formation = {
   id: string;
   name: string;
   faction: Faction;
-  archetype: string;
+  archetype: Archetype;
   position: Hex;
+  /** Where the ship first took station. Concordance ships guard the water around it. */
+  post: Hex;
   facing: number;
+  /** Slot of the player who commands this ship, or null for the DM. */
+  captain: number | null;
+  initiative: number;
   hull: number;
   maxHull: number;
   shields: number;
@@ -136,6 +154,8 @@ export type Settings = {
   fog: boolean;
   showIntent: boolean;
   shiftingIslands?: boolean;
+  /** 'initiative': every ship acts on its own count. 'sides': the fleets alternate, one ship each. */
+  turnOrder: 'initiative' | 'sides';
 };
 export type Objective = {
   id: string;
@@ -145,7 +165,7 @@ export type Objective = {
   required: number;
 };
 export type GameState = {
-  schemaVersion: 2;
+  schemaVersion: 3;
   gameId: string;
   scenarioId: 'tutorial' | 'shattered';
   seed: number;
@@ -155,6 +175,8 @@ export type GameState = {
   activeFormationId: string | null;
   campaign: Campaign;
   preparations: Preparation[];
+  fleets: Record<Faction, Fleet>;
+  players: Player[];
   formations: Formation[];
   terrain: Tile[];
   deploymentZones: Hex[];
@@ -221,7 +243,14 @@ export type Command =
       total: number;
       natural?: number;
     }
-  | { type: 'SET_CREW'; station: Station; name: string }
+  | { type: 'SET_FLEET'; faction: Faction; fleet: Fleet }
+  | { type: 'BACK_TO_CAMPAIGN' }
+  | { type: 'SET_PLAYER'; slot: number; patch: Partial<Omit<Player, 'slot'>> }
+  | { type: 'ASSIGN'; formationId: string; slot: number | null }
+  /** Type in a rolled total. A player's roll covers every ship they command. */
+  | { type: 'SET_INITIATIVE'; slot?: number; formationId?: string; total: number }
+  | { type: 'WAIT'; formationId: string }
+  | { type: 'REINFORCE'; faction: Faction; archetype: Archetype; at?: Hex }
   | { type: 'END_ACTIVATION' }
   | {
       type: 'LAUNCH_OPERATION';

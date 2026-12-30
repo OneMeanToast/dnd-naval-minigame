@@ -4,7 +4,7 @@ import { ThreeEvent, useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { key, toOffset } from '@/game/hex';
 import { GameState, Hex, Terrain } from '@/game/types';
-import { boardSize, HEX, hexAt, noise, Paint, PAINT_COLORS, place } from './layout';
+import { boardSize, FAR_VIEW, HEX, hexAt, noise, Paint, PAINT_COLORS, place } from './layout';
 
 const TERRAIN_ID: Record<Terrain, number> = {
   open_sea: 0,
@@ -47,10 +47,13 @@ function useBoardTexture(s: GameState, paint: Map<string, Paint>, showAll: boole
 
 /** Soft distance-to-land field, used for shallows, foam and wave damping near the coast. */
 function useShoreTexture(s: GameState) {
-  const landKey = s.terrain.map((t) => (TERRAIN_ID[t.terrain] === 3 ? 1 : 0)).join('');
+  const landKey = useMemo(
+    () => s.terrain.map((t) => (TERRAIN_ID[t.terrain] === 3 ? 1 : 0)).join(''),
+    [s.terrain],
+  );
   return useMemo(() => {
     const { maxX, maxZ } = boardSize(s.width, s.height);
-    const w = 512;
+    const w = s.width > 60 ? 1024 : 512;
     const h = Math.round((w * (maxZ + MARGIN * 2)) / (maxX + MARGIN * 2));
     const cell = (maxX + MARGIN * 2) / w;
     const reach = 5.2;
@@ -81,7 +84,7 @@ function useShoreTexture(s: GameState) {
 }
 
 const COMMON = /* glsl */ `
-  uniform float uTime;
+  uniform float uTime, uCell;
   uniform vec2 uWind;
   uniform vec2 uBoard;
   uniform sampler2D uShore;
@@ -94,20 +97,25 @@ const COMMON = /* glsl */ `
 `;
 const VERTEX = /* glsl */ `
   vec3 transformed = position;
-  vec2 wp = (modelMatrix * vec4(position,1.)).xz;
+  // Nudge vertices off the lattice so facets read as water rather than as a tiled sheet
+  vec2 lattice = (modelMatrix * vec4(position,1.)).xz;
+  vec2 cellId = floor(lattice/uCell + .5);
+  vec2 nudge = (vec2(hash21(cellId),hash21(cellId+37.7))-.5)*.55;
+  transformed.xz += nudge;
+  vec2 wp = lattice + nudge*uCell;
   float calm = 1. - smoothstep(.25,.95,shoreAt(wp)) * .8;
   float along = dot(wp,uWind), across = dot(wp,vec2(-uWind.y,uWind.x));
   float swell = sin(along*.33 - uTime*.85 + sin(across*.16)*1.3) * .16
               + sin(along*.71 + across*.35 - uTime*1.3) * .08
               + (vnoise(wp*.62 + uWind*-uTime*.35) - .5) * .42;
-  transformed.y += swell * calm - .12;
+  transformed.y += swell * calm / max(1., uCell*.5) - .12;
   vSea = vec3(wp.x, swell, wp.y);
 `;
 const FRAGMENT_HEAD = /* glsl */ `
   uniform sampler2D uTiles;
   uniform vec2 uDim, uHover, uSelected, uSun;
   uniform vec3 uPaint[${PAINT_COLORS.length}];
-  uniform float uGrid, uGold;
+  uniform float uGrid, uGold, uFar;
   vec2 hexRound(vec2 h){ float y=-h.x-h.y; vec3 c=vec3(h.x,y,h.y), r=floor(c+.5), d=abs(r-c);
     if(d.x>d.y&&d.x>d.z) r.x=-r.y-r.z; else if(d.z>d.y) r.z=-r.x-r.y; return r.xz; }
   vec4 tileAt(vec2 h){ float row=h.y, col=h.x+(row-mod(row,2.))*.5;
@@ -176,7 +184,10 @@ const FRAGMENT = /* glsl */ `
     if(all(equal(h,uSelected))) glow += vec3(.78,.68,1.)*(1.-smoothstep(.04,.13,abs(edge-.09)))*(.75+.25*sin(uTime*3.));
   }
   float veil = tile.a>0. ? 1.-tile.b : 0.;
-  col = mix(col, vec3(.10,.12,.21), veil*.55);
+  // From high up the cloud banks give way to a painted overcast with soft, drifting edges
+  vec3 bank = mix(vec3(.11,.11,.22), vec3(.27,.26,.46), smoothstep(.2,.8,vnoise(mat2(.8,.6,-.6,.8)*wp*.022+uTime*.01)*.6+vnoise(mat2(.5,-.866,.866,.5)*wp*.06-uTime*.015)*.3+vnoise(mat2(.94,.34,-.34,.94)*wp*.15)*.1));
+  col = mix(col, mix(vec3(.10,.12,.21),bank,uFar), veil*mix(.55,.96,uFar));
+  glow *= 1.-veil*uFar*.6;
   diffuseColor.rgb = col;
 `;
 
@@ -208,6 +219,8 @@ export function Sea({
   const { maxX, maxZ } = boardSize(s.width, s.height);
   const uniforms = useRef({
     uTime: { value: 0 },
+    uCell: { value: 1.5 },
+    uFar: { value: 0 },
     uWind: { value: new THREE.Vector2(1, 0) },
     uBoard: { value: new THREE.Vector2() },
     uDim: { value: new THREE.Vector2() },
@@ -227,7 +240,6 @@ export function Sea({
   u.uTiles.value = tiles;
   u.uHover.value.set(hover?.q ?? -999, hover?.r ?? -999);
   u.uSelected.value.set(selected?.q ?? -999, selected?.r ?? -999);
-  u.uGrid.value = grid;
   u.uGold.value = corridorOpen ? 1 : 0.25;
 
   const material = useMemo(() => {
@@ -245,14 +257,35 @@ export function Sea({
           /* glsl */ `
           vec3 seaView = normalize(vViewPosition);
           float fres = pow(1.-clamp(dot(normal,seaView),0.,1.),3.);
-          totalEmissiveRadiance += glow + mix(vec3(.05,.06,.12),vec3(.62,.44,.46),fres)*fres*.75*(1.-veil*.6);`,
+          totalEmissiveRadiance += glow + mix(vec3(.05,.06,.12),vec3(.62,.44,.46),fres)*fres*.75*(1.-veil*mix(.6,1.,uFar));`,
         );
     };
     return m;
   }, []);
 
   const direction = (s.wind * Math.PI) / 3;
-  useFrame((_, dt) => {
+  const mesh = useRef<THREE.Mesh>(null);
+  // One sheet of water rides along under the camera, its facets growing as the view pulls back, so
+  // a wide chart costs no more to draw than a small one
+  useFrame(({ camera }, dt) => {
+    const dir = camera.getWorldDirection(gaze);
+    const reach = Math.min(
+      dir.y < -0.02 ? -camera.position.y / dir.y : 1e9,
+      60 + camera.position.y * 2,
+    );
+    const cell = 1.5 * 2 ** Math.max(0, Math.ceil(Math.log2((reach + 10) / 62)));
+    u.uCell.value = cell;
+    u.uFar.value = THREE.MathUtils.smoothstep(camera.position.y, FAR_VIEW * 0.75, FAR_VIEW * 1.1);
+    u.uGrid.value = grid * (1 - 0.75 * THREE.MathUtils.smoothstep(camera.position.y, 90, 220));
+    const flat = Math.hypot(dir.x, dir.z) || 1;
+    const ahead = Math.min(reach * flat, 400);
+    const step = cell * 2;
+    mesh.current?.position.set(
+      Math.round((camera.position.x + (dir.x / flat) * ahead) / step) * step,
+      0,
+      Math.round((camera.position.z + (dir.z / flat) * ahead) / step) * step,
+    );
+    mesh.current?.scale.set(cell, 1, cell);
     if (!still) u.uTime.value += Math.min(dt, 0.1);
     const w = u.uWind.value;
     w.x += (Math.cos(direction) - w.x) * 0.02;
@@ -268,7 +301,10 @@ export function Sea({
   return (
     <mesh
       material={material}
-      position={[maxX / 2, 0, maxZ / 2]}
+      ref={mesh}
+      geometry={sheet}
+      frustumCulled={false}
+      raycast={onWater}
       receiveShadow
       onPointerMove={(e) => {
         const h = inBounds(e);
@@ -286,28 +322,27 @@ export function Sea({
         const h = inBounds(e);
         if (h && e.delta < 6) onPick(h);
       }}
-    >
-      <SeaGeometry width={maxX + 260} depth={maxZ + 260} />
-    </mesh>
+    />
   );
 }
 
-function SeaGeometry({ width, depth }: { width: number; depth: number }) {
-  const geometry = useMemo(() => {
-    const g = new THREE.PlaneGeometry(
-      width,
-      depth,
-      Math.round(width / 1.5),
-      Math.round(depth / 1.5),
-    );
-    g.rotateX(-Math.PI / 2);
-    // Nudge vertices off the lattice so facets read as water rather than as a tiled sheet
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) {
-      p.setX(i, p.getX(i) + (noise(i * 1.7, 3) - 0.5) * 0.8);
-      p.setZ(i, p.getZ(i) + (noise(i * 2.3, 9) - 0.5) * 0.8);
-    }
-    return g;
-  }, [width, depth]);
-  return <primitive object={geometry} attach="geometry" />;
+/** A unit lattice, fine in the middle, with a skirt running out to the horizon. */
+const sheet = (() => {
+  const N = 176;
+  const g = new THREE.PlaneGeometry(N, N, N, N);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i);
+    const z = p.getZ(i);
+    if (Math.max(Math.abs(x), Math.abs(z)) === N / 2) p.setXYZ(i, x * 9, 0, z * 9);
+  }
+  return g;
+})();
+const gaze = new THREE.Vector3();
+const surface = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+/** The pointer meets the sea at water level; no need to test tens of thousands of facets. */
+function onWater(this: THREE.Mesh, ray: THREE.Raycaster, hits: THREE.Intersection[]) {
+  const point = ray.ray.intersectPlane(surface, new THREE.Vector3());
+  if (point) hits.push({ distance: ray.ray.origin.distanceTo(point), point, object: this });
 }
