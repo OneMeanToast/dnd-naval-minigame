@@ -1,2 +1,4 @@
-import Game from '@/components/Game';
-export default function Page(){return <Game/>;}
+import Game from '@/ui/Game';
+export default function Page() {
+  return <Game />;
+}
