@@ -1,4 +1,7 @@
-import { Campaign, Formation, GameState, Preparation, Weapon } from './types';
+import { STATION_IDS } from './crew';
+import { fromOffset } from './hex';
+import { LEGEND, parseMap, SHATTERED_MAP, TUTORIAL_MAP } from './maps';
+import { Campaign, Formation, GameState, Preparation, SiteKind, Tile, Weapon } from './types';
 
 export const DEFAULT_CAMPAIGN: Campaign = {
   crucibleStatus: 'operational',
@@ -24,7 +27,7 @@ export const PREPARATIONS: Record<Preparation, { label: string; effect: string }
   },
   covert_infiltration: {
     label: 'Covert infiltration',
-    effect: 'Expand deployment by two columns; operations gain +3 hex trigger range.',
+    effect: 'Deploy two columns further east; operations gain +3 hex trigger range.',
   },
   aeorian_exploitation: {
     label: 'Aeorian exploitation',
@@ -36,12 +39,40 @@ export const PREPARATIONS: Record<Preparation, { label: string; effect: string }
 export const PROVENANCE =
   'Playable tactical abstraction of the Shattered Teeth. Island placement, fleet counts, and ship specifications are provisional game-design assumptions pending canonical map/ORBAT integration.';
 
+/** Provisional ship names: rename freely, nothing in the rules depends on them. */
+const SHIP_NAMES: Record<string, string> = {
+  'k-1': 'Umbral Tide',
+  'k-2': 'Gloamward',
+  'k-3': 'Nightjar',
+  'k-4': 'Pale Lantern',
+  'k-5': 'Moonwell',
+  'k-6': 'Dawnbreaker',
+  'k-7': 'Quicksilver',
+  'c-1': 'Axiom',
+  'c-2': 'Hard Theorem',
+  'c-3': 'Vector',
+  'c-4': 'Null Cantor',
+  'c-5': 'Primacy',
+  'c-6': 'Corollary',
+  'c-7': 'Iron Proof',
+  'c-8': 'North Battery',
+  'c-9': 'South Battery',
+  'c-reserve': 'Remainder',
+};
+const TUTORIAL_NAMES: Record<string, string> = {
+  'k-2': 'Pale Lantern',
+  'k-3': 'Dawnbreaker',
+  'c-2': 'Vector',
+  'c-3': 'Primacy',
+  'c-4': 'Cliff Battery',
+};
+
 export function formation(
   id: string,
   faction: 'kryn' | 'concordance',
   archetype: string,
   q: number,
-  r: number
+  r: number,
 ): Formation {
   const transport = archetype === 'transport';
   const battery = archetype === 'battery';
@@ -61,19 +92,9 @@ export function formation(
     bonus: arc === 'bow' ? 7 : 15,
     cooldown: 0,
   }));
-  const labels: Record<string, string> = {
-    line: 'Line squadron',
-    interceptor: 'Interceptor',
-    ward: 'Ward frigate',
-    transport: 'Assault transport',
-    hunter: 'Hunter',
-    interdictor: 'Interdiction vessel',
-    command: 'Command vessel',
-    battery: 'Coastal battery',
-  };
   return {
     id,
-    name: `${faction === 'kryn' ? 'Kryn' : 'Concordance'} ${labels[archetype]} ${id.split('-').at(-1)}`,
+    name: SHIP_NAMES[id] ?? id,
     faction,
     archetype,
     position: { q, r },
@@ -106,168 +127,77 @@ export function formation(
   };
 }
 
+type Berth = [id: string, archetype: string, col: number, row: number];
+const TUTORIAL_FLEET: Berth[] = [
+  ['k-1', 'line', 1, 4],
+  ['k-2', 'ward', 1, 7],
+  ['k-3', 'transport', 0, 5],
+  ['c-1', 'line', 8, 4],
+  ['c-2', 'hunter', 9, 7],
+  ['c-3', 'command', 11, 5],
+  ['c-4', 'battery', 10, 2],
+];
+const SHATTERED_FLEET: Berth[] = [
+  ['k-1', 'line', 3, 10],
+  ['k-2', 'line', 3, 19],
+  ['k-3', 'interceptor', 4, 7],
+  ['k-4', 'ward', 3, 13],
+  ['k-5', 'ward', 3, 16],
+  ['k-6', 'transport', 2, 15],
+  ['k-7', 'interceptor', 4, 22],
+  ['c-1', 'line', 18, 12],
+  ['c-2', 'line', 27, 18],
+  ['c-3', 'hunter', 19, 23],
+  ['c-4', 'interdictor', 38, 15],
+  ['c-5', 'command', 41, 14],
+  ['c-6', 'hunter', 24, 8],
+  ['c-7', 'line', 34, 18],
+  ['c-8', 'battery', 39, 8],
+  ['c-9', 'battery', 39, 21],
+];
+const TUTORIAL_SITES: [SiteKind, number, number][] = [
+  ['derelict', 3, 3],
+  ['leyline', 5, 7],
+];
+const SHATTERED_SITES: [SiteKind, number, number][] = [
+  ['castaways', 7, 14],
+  ['derelict', 13, 9],
+  ['cove', 13, 27],
+  ['lighthouse', 17, 9],
+  ['leyline', 18, 22],
+  ['leviathan', 25, 25],
+  ['derelict', 24, 3],
+  ['castaways', 31, 21],
+  ['obelisk', 31, 14],
+  ['obelisk', 36, 24],
+  ['leyline', 37, 6],
+];
+
 export function createGame(
   scenarioId: 'tutorial' | 'shattered' = 'tutorial',
-  seed = 1327
+  seed = 1327,
 ): GameState {
   const small = scenarioId === 'tutorial';
-  // Expanded ~3x playable campaign sea: 52x38 (1,976 hexes vs. prior 30x22 = 660 hexes)
-  const width = small ? 10 : 52;
-  const height = small ? 10 : 38;
-  const terrain: GameState['terrain'] = [];
-
-  // Rich Shattered Teeth volcanic archipelago clusters distributed across the full 52x38 sea
-  const islandClusters: [number, number, number][] = small
-    ? [
-        [4, 2, 1],
-        [5, 7, 1],
-      ]
-    : [
-        // Western outer volcanic guard
-        [9, 6, 2],
-        [10, 15, 2],
-        [9, 26, 2],
-        [11, 33, 2],
-        // West-central straits & atolls
-        [16, 4, 2],
-        [17, 11, 2],
-        [16, 22, 2],
-        [18, 31, 2],
-        // Heart of the Shattered Teeth (monumental central calderas & sunken citadels)
-        [24, 7, 2],
-        [24, 17, 3],
-        [24, 25, 2],
-        [26, 34, 2],
-        // East-central channels & ambush crags
-        [33, 5, 2],
-        [34, 14, 2],
-        [33, 23, 2],
-        [34, 32, 2],
-        // Inner Meridian Approach bastions
-        [41, 8, 2],
-        [42, 30, 2],
-      ];
-
-  for (let q = 0; q < width; q++) {
-    for (let r = 0; r < height; r++) {
-      let t: GameState['terrain'][number]['terrain'] = 'open_sea';
-      if (
-        islandClusters.some(
-          ([x, y, rad]) => Math.abs(q - x) + Math.abs(r - y) < rad
-        )
-      ) {
-        t = 'volcanic_island';
-      } else if (
-        !small &&
-        ((q === 13 && r >= 18 && r <= 20) ||
-          (q === 14 && r >= 7 && r <= 9) ||
-          (q === 20 && r >= 13 && r <= 15) ||
-          (q === 20 && r >= 27 && r <= 29) ||
-          (q === 28 && r >= 9 && r <= 11) ||
-          (q === 29 && r >= 21 && r <= 23) ||
-          (q === 36 && r >= 17 && r <= 19) ||
-          (q === 37 && r >= 26 && r <= 28) ||
-          (q === 44 && r >= 5 && r <= 7))
-      ) {
-        t = 'reef';
-      } else if (
-        (small && q === Math.floor(width / 2) && r === Math.floor(height / 2)) ||
-        (!small &&
-          ((q === 15 && r === 16) ||
-            (q === 21 && r === 11) ||
-            (q === 28 && r === 26) ||
-            (q === 35 && r === 11) ||
-            (q === 38 && r === 22)))
-      ) {
-        t = 'arcane_storm';
-      } else if (
-        (small && q === Math.floor(width / 2) - 1 && r < 2) ||
-        (!small &&
-          ((q === 12 && r >= 2 && r <= 4) ||
-            (q === 19 && r >= 18 && r <= 20) ||
-            (q === 22 && r >= 31 && r <= 33) ||
-            (q === 29 && r >= 4 && r <= 6) ||
-            (q === 30 && r >= 15 && r <= 17) ||
-            (q === 39 && r >= 13 && r <= 15) ||
-            (q === 43 && r >= 21 && r <= 23)))
-      ) {
-        t = 'rough_sea';
-      } else if (
-        (small && q === Math.floor(width / 2) && r === 3) ||
-        (!small &&
-          ((q === 14 && r === 13) ||
-            (q === 21 && r === 19) ||
-            (q === 28 && r === 17) ||
-            (q === 35 && r === 21) ||
-            (q === 41 && r === 16)))
-      ) {
-        t = 'narrow_channel';
-      }
-
-      if (
-        small
-          ? q === width - 1 && r >= Math.floor(height / 2) - 1 && r <= Math.floor(height / 2) + 1
-          : q === width - 1 && r >= Math.floor(height / 2) - 4 && r <= Math.floor(height / 2) + 4
-      ) {
-        t = 'astrolabe_perimeter';
-      }
-
-      terrain.push({ hex: { q, r }, terrain: t });
+  const rows = parseMap(small ? TUTORIAL_MAP : SHATTERED_MAP);
+  const width = rows[0].length;
+  const height = rows.length;
+  const terrain: Tile[] = rows.flatMap((row, r) =>
+    row.map((ch, col) => ({ hex: fromOffset(col, r), terrain: LEGEND[ch] })),
+  );
+  const formations = (small ? TUTORIAL_FLEET : SHATTERED_FLEET).map(([id, archetype, col, row]) => {
+    const { q, r } = fromOffset(col, row);
+    const f = formation(id, id.startsWith('k') ? 'kryn' : 'concordance', archetype, q, r);
+    if (small && TUTORIAL_NAMES[id]) f.name = TUTORIAL_NAMES[id];
+    if (f.isAssaultCapable) {
+      f.speed = small ? 1 : 2;
+      f.hull = f.maxHull = 200;
+      f.shields = f.maxShields = small ? 60 : 80;
     }
-  }
-
-  const formations: Formation[] = small
-    ? [
-        formation('k-1', 'kryn', 'line', 1, 3),
-        formation('k-2', 'kryn', 'ward', 1, 5),
-        formation('k-3', 'kryn', 'transport', 0, 4),
-        formation('c-1', 'concordance', 'line', 6, 3),
-        formation('c-2', 'concordance', 'hunter', 7, 6),
-        formation('c-3', 'concordance', 'command', 8, 4),
-        formation('c-4', 'concordance', 'battery', 6, 1),
-      ]
-    : [
-        formation('k-1', 'kryn', 'line', 3, 12),
-        formation('k-2', 'kryn', 'line', 3, 25),
-        formation('k-3', 'kryn', 'interceptor', 4, 9),
-        formation('k-4', 'kryn', 'ward', 3, 16),
-        formation('k-5', 'kryn', 'ward', 3, 21),
-        formation('k-6', 'kryn', 'transport', 2, 19),
-        formation('k-7', 'kryn', 'interceptor', 4, 28),
-        formation('c-1', 'concordance', 'line', 27, 13),
-        formation('c-2', 'concordance', 'line', 30, 19),
-        formation('c-3', 'concordance', 'hunter', 27, 28),
-        formation('c-4', 'concordance', 'interdictor', 42, 19),
-        formation('c-5', 'concordance', 'command', 45, 19),
-        formation('c-6', 'concordance', 'hunter', 31, 9),
-        formation('c-7', 'concordance', 'line', 39, 25),
-        formation('c-8', 'concordance', 'battery', 46, 11),
-        formation('c-9', 'concordance', 'battery', 46, 27),
-      ];
-
-  if (!small) {
-    formations
-      .filter((f) => f.isAssaultCapable)
-      .forEach((f) => {
-        f.speed = 4;
-        f.hull = 240;
-        f.maxHull = 240;
-        f.shields = 80;
-        f.maxShields = 80;
-      });
-  }
-
-  formations
-    .filter((f) => f.static)
-    .forEach((f) => {
-      const tile = terrain.find(
-        (t) => t.hex.q === f.position.q && t.hex.r === f.position.r
-      );
-      if (tile) tile.terrain = 'coastal_battery';
-    });
+    return f;
+  });
 
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     gameId: `${scenarioId}-${seed >>> 0}`,
     scenarioId,
     seed: seed >>> 0,
@@ -281,9 +211,8 @@ export function createGame(
     terrain,
     deploymentZones: terrain
       .filter(
-        (t) =>
-          t.hex.q <= (small ? 2 : 5) &&
-          ['open_sea', 'rough_sea'].includes(t.terrain)
+        (_, i) =>
+          i % width <= (small ? 2 : 4) && ['open_sea', 'rough_sea'].includes(terrain[i].terrain),
       )
       .map((t) => t.hex),
     width,
@@ -291,28 +220,28 @@ export function createGame(
     objectives: [
       {
         id: 'corridor',
-        label: 'Hold an open insertion corridor for 2 round ends',
+        label: 'Hold the insertion corridor open for 2 rounds',
         complete: false,
         progress: 0,
         required: 2,
       },
       {
         id: 'escort',
-        label: 'Deliver the assault transport to a gold approach hex',
+        label: 'Bring the assault transport to the golden approach',
         complete: false,
         progress: 0,
         required: 1,
       },
       {
         id: 'battery',
-        label: 'Neutralize a coastal battery',
+        label: 'Silence a coastal battery',
         complete: false,
         progress: 0,
         required: 1,
       },
       {
         id: 'command',
-        label: 'Neutralize the Concordance command vessel',
+        label: 'Cripple the Concordance flagship',
         complete: false,
         progress: 0,
         required: 1,
@@ -339,8 +268,17 @@ export function createGame(
     reservesArrived: false,
     revealRounds: 0,
     paused: false,
-    storyEvent: 'Round 2: volcanic ash will reduce long-range accuracy.',
+    storyEvent: 'Next round: volcanic ash. Shots beyond 3 hexes take −2.',
     initialKryn: formations.filter((f) => f.faction === 'kryn').length,
+    wind: small ? 4 : 0,
+    windNext: ((small ? 4 : 0) + [5, 0, 1][seed % 3]) % 6,
+    sites: (small ? TUTORIAL_SITES : SHATTERED_SITES).map(([kind, col, row], i) => ({
+      id: `site-${i + 1}`,
+      kind,
+      hex: fromOffset(col, row),
+      state: 'open',
+    })),
+    crew: STATION_IDS.map((station) => ({ station, name: '', usedRound: 0 })),
     setupApplied: false,
   };
 }

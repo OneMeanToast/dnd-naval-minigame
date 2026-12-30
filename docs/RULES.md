@@ -1,4 +1,4 @@
-# Naval command rules — v1
+# Naval command rules, version 2
 
 All geography, force counts, ship statistics and balance values are provisional game design. The campaign characters and narrative outcomes are preserved as specified in `SPEC.md`. This is a tactical abstraction, not a canonical map.
 
@@ -8,17 +8,48 @@ Campaign setup → War Council → Deployment → Alternating Activations → Ro
 
 Choose exactly three of five preparations. They apply once, upon confirming the council. Before battle, Revisiting War Council reconstructs the initial scenario and allows a fresh choice. Deployment must use legal, empty starting cells. Facing is editable from 0–5.
 
-Kryn activates one unspent formation and receives 2 AP. Concordance activates one, then Kryn, until each surviving formation has activated. If one faction has no eligible formations, the other finishes its remaining formations. Round end resolves hazards, objective progress, status duration and forecast events. The DM explicitly steps or resolves the enemy activation; there is no timer.
+Kryn activates one unspent formation and receives 2 AP. Concordance activates one, then Kryn, until each surviving formation has activated. If one faction has no eligible formations, the other finishes its remaining formations. Round end resolves hazards, objective progress, status duration and forecast events. The Concordance acts on its own; the DM can switch to stepping through its orders one at a time. There is no timer.
 
-## Hexes, facing and movement
+## Hexes, wind and movement
 
-The map uses pointy-top axial `(q,r)` coordinates. World conversion is `x = sqrt(3)*(q+r/2)`, `z = 1.5*r`; world Y is altitude. Facing 0 is east; 1 southeast; 2 southwest; 3 west; 4 northwest; 5 northeast. Hex distance uses cube-coordinate distance. Deterministic cube interpolation resolves line of sight.
+Pointy-top hexes; the campaign map is 46 by 30 and the skirmish 14 by 10. Facing 0 is east, then clockwise: southeast, southwest, west, northwest, northeast.
 
-Each move costs 1 AP and traverses a chosen adjacent path within the ship's speed allowance. Open sea costs 1 movement point; rough sea costs 2. Directly reversing relative to current facing adds 1 per step. Movement does not change facing. A turn changes facing by one hex side and costs 1 AP.
+A move costs 1 AP and follows a path within the ship's movement. Open sea costs 1, rough sea 2. Add 1 to a step that reverses the ship's heading or, under sail, goes straight into the wind. A ship ends facing the way it last sailed. A turn costs 1 AP and changes facing by one side.
 
-Islands, reefs and batteries are impassable; living formations occupy their cells. Wrecks do not obstruct movement in v1. Line squadrons cannot enter narrow channels. Other ships can. Slowed reduces speed by 1, with a minimum allowance of 1. Invalid paths leave AP and RNG unchanged.
+A ship under sail with the wind astern or on either rear quarter moves 1 hex further. The wind can shift each round, and the next round's wind is shown in advance. The Concordance's engine-driven ships ignore wind.
 
-Storm cells remain passable. Entering one applies exposed for the remainder of the round; occupying one at round end deals 6 damage. Burning deals 8 at round end. Both damage shields before hull. Reef collisions are prohibited instead of dealt damage.
+Islands, reefs, batteries and other ships block movement. Ships of the line can't enter narrow channels. Slowed reduces movement by 1, never below 1. Invalid orders cost nothing.
+
+Storm hexes are passable. Entering one leaves the ship exposed for the round; ending the round in one deals 6 damage. Burning deals 8 at round end.
+
+## Charting and discoveries
+
+Waters start under cloud. Kryn ships chart everything within 8 hexes (interceptors 10) as they sail. Enemy ships in uncharted water stay hidden, and their orders do not appear in the log.
+
+A ship on or next to a discovery can investigate it for 1 AP. One player rolls; there is one attempt. A natural 20 always succeeds and a natural 1 always fails.
+
+| Discovery | Check | Success | Failure |
+|---|---|---|---|
+| Drifting derelict | Investigation 13 | Ship regains 30 hull | 12 damage |
+| Castaways | Athletics or Medicine 12 | Fleet gains 10 morale | Ship loses 10 morale |
+| Ley-lit shoal | Arcana 14 | Full shields and an Aether Lance charge | Loses 20 shields |
+| Tide obelisk | History or Arcana 15 | One perimeter charge removed | Exposed for 2 rounds |
+| Smugglers' cove | Persuasion or Deception 13 | One extra raid | Loses 10 morale |
+| Leviathan's rest | Nature or Animal Handling 16 | Nearest detected enemy within 12 takes 45 | Ship takes 25 |
+| Dead lighthouse | Perception 12 | Charts 13 hexes, reveals the enemy for 2 rounds | Charts only nearby water |
+
+## Crew stations
+
+Each station acts once per round, free, aboard the ship that is activating. The DC is 11 on story, 13 on standard and 15 on hard.
+
+| Station | Check | Success | Natural 20 |
+|---|---|---|---|
+| Captain | Persuasion or Intimidation | +1 AP (maximum 3) | Also +15 morale |
+| Helm | Survival or water vehicles | Moves 1 hex further this round | Also clears slowed and interdicted |
+| Gunner | Perception or Sleight of Hand | Next shot +5 to hit | Also +1 AP |
+| Arcanist | Arcana or Religion | +20 shields | +40 instead |
+| Bosun | Athletics or carpenter's tools | +15 hull, stops burning | +30 instead |
+| Lookout | Perception or Nature | Charts 12 hexes, reveals the enemy this round | Next round too |
 
 ## Guns, arcs and damage
 
@@ -36,7 +67,7 @@ A hit requires `d20 + accuracy + modifiers >= target defense`. Natural 1 always 
 
 Islands and battery terrain block intervening line of sight. Range, detection, arc and cooldown are validated before spending AP or rolling. Damage removes shields, then hull. Ward subtracts 6 from weapon damage. Criticals and modifiers are visible in the chronicle. Hull 0 means destroyed and ineligible for activation. Hull damage reduces morale by 5 per hit.
 
-Baseline line squadron: 120 hull/40 shields, speed 3, defense 12. Interceptor/hunter: 65/15, speed 4, defense 14. Ward frigate: 75/55, speed 3, defense 12. Battery: 95/20, stationary. Command and interdictor share the line chassis with different charges. Tutorial transport: 300/100, speed 1, defense 16. Full-battle transport: 240/80, speed 2, defense 16. These represent reinforced convoy formations and were tuned using the included seeded simulations; they intentionally exceed the specification's illustrative single-transport numbers.
+Baseline line squadron: 120 hull/40 shields, speed 3, defense 12. Interceptor/hunter: 65/15, speed 4, defense 14. Ward frigate: 75/55, speed 3, defense 12. Battery: 95/20, stationary. Command and interdictor share the line chassis with different charges. The assault transport has 200 hull; shields are 60 in the skirmish and 80 in the assault, and speed is 1 and 2.
 
 ## Arcane and support actions
 
