@@ -1,15 +1,15 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { soundEngine as sound } from '@/audio/SoundEngine';
-import { applyCommand, visible } from '@/game/engine';
+import { applyCommand, forecast, visible } from '@/game/engine';
 import { parseSave, saveFile } from '@/game/persistence';
 import { createGame } from '@/game/scenarios';
 import { SITES } from '@/game/sites';
-import { STATIONS } from '@/game/crew';
+import { crewName, STATIONS } from '@/game/crew';
 import { Command, GameState, Hex, Preparation } from '@/game/types';
 import { Fx } from '@/world/types';
 
-const AUTOSAVE = 'shattered-teeth-v2-autosave';
+const AUTOSAVE = 'shattered-teeth-v3-autosave';
 const SKIRMISH: Preparation[] = ['intelligence', 'reinforcement', 'covert_infiltration'];
 export type Banner = {
   id: number;
@@ -26,11 +26,14 @@ export const corridorOpen = (s: GameState) =>
     .filter((f) => f.static)
     .every((f) => f.hull === 0 || f.statusEffects.some((e) => e.kind === 'disabled'));
 
-const FORECAST: Record<number, [string, string, Banner['tone']]> = {
-  2: ['Volcanic ash', 'Shots beyond 3 hexes take −2 this round.', 'enemy'],
-  3: ['The storms drift', 'Ending a round inside one costs 6 damage.', 'enemy'],
-  4: ['Ruhl reads their engines', 'Every Kryn ship gains 5 morale.', 'gold'],
-  5: ['Adverse current', 'Every ship moves 1 hex less this round.', 'enemy'],
+const FORECAST: Record<
+  NonNullable<ReturnType<typeof forecast>>,
+  [string, string, Banner['tone']]
+> = {
+  ash: ['Volcanic ash', 'Shots beyond 3 hexes take −2 this round.', 'enemy'],
+  storms: ['The storms drift', 'Ending a round inside one costs 6 damage.', 'enemy'],
+  insight: ['Ruhl reads their engines', 'Every Kryn ship gains 5 morale.', 'gold'],
+  current: ['Adverse current', 'Every ship moves 1 hex less this round.', 'enemy'],
 };
 
 /** Owns the battle: every order goes through here, is autosaved, and gets its sights and sounds. */
@@ -191,12 +194,11 @@ export function useBattle() {
           });
       }
       if (c.type === 'CREW_ACTION' && ship) {
-        const seat = now.crew.find((x) => x.station === c.station)!;
         const spec = STATIONS[c.station];
         const result = events.find((e) => e.kind === 'crew')?.message ?? '';
         const won = result.includes(spec.effect);
         announce(
-          `${seat.name || spec.label}: ${spec.action}`,
+          `${crewName(now, c.station)}: ${spec.action}`,
           result.split('. ').slice(1).join('. '),
           won ? 'gold' : 'fail',
         );
@@ -225,17 +227,16 @@ export function useBattle() {
         );
       } else if (now.reservesArrived && !was.reservesArrived) {
         sound.playRoundHorn();
-        announce('Concordance reserves', 'A fresh hunter has entered from the east.', 'enemy');
+        announce('Concordance reserves', 'Fresh hunters have entered from the east.', 'enemy');
       } else if (corridorOpen(now) && !corridorOpen(was) && was.phase.startsWith('battle')) {
         sound.playRoundHorn();
         announce('The corridor is open', 'Get the assault transport to the golden hexes.', 'gold');
       } else if (now.round > was.round) {
         sound.playRoundHorn();
-        const [title, body, tone] = FORECAST[now.round] ?? [
-          'The fleet stands ready',
-          now.storyEvent,
-          'kryn',
-        ];
+        const beat = forecast(now.round);
+        const [title, body, tone] = beat
+          ? FORECAST[beat]
+          : ['The fleet stands ready', now.storyEvent, 'kryn' as const];
         announce(`Round ${now.round}: ${title}`, body, tone);
       }
     },

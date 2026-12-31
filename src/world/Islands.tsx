@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { distance, key, neighbors, radius } from '@/game/hex';
 import { GameState, Hex } from '@/game/types';
-import { APOTHEM, HEX, hash, hexAt, noise, place } from './layout';
+import { tileAt } from '@/game/engine';
+import { APOTHEM, FAR_VIEW, HEX, hash, hexAt, noise, place } from './layout';
 
 type Instance = {
   x: number;
@@ -242,11 +243,13 @@ export function Instances({
   geometry,
   material,
   shadow = true,
+  onMesh,
 }: {
   items: Instance[];
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   shadow?: boolean;
+  onMesh?: (mesh: THREE.InstancedMesh | null) => void;
 }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
@@ -269,7 +272,10 @@ export function Instances({
   return (
     <instancedMesh
       key={items.length}
-      ref={ref}
+      ref={(mesh) => {
+        ref.current = mesh;
+        onMesh?.(mesh);
+      }}
       args={[geometry, material, items.length]}
       castShadow={shadow}
       receiveShadow={shadow}
@@ -278,12 +284,49 @@ export function Instances({
   );
 }
 
+/** Side of the square blocks scenery is batched in, so only what is on screen gets drawn. */
+const BLOCK = 42;
+type Layer = {
+  items: Instance[];
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  shadow?: boolean;
+  /** Small things vanish once the view is this far away. */
+  near?: boolean;
+};
+type Block = Layer & { id: string; x: number; z: number };
+function blocks(layers: Record<string, Layer>): Block[] {
+  return Object.entries(layers).flatMap(([name, layer]) => {
+    const cells = new Map<string, Instance[]>();
+    for (const it of layer.items) {
+      const cell = `${Math.floor(it.x / BLOCK)},${Math.floor(it.z / BLOCK)}`;
+      const list = cells.get(cell);
+      if (list) list.push(it);
+      else cells.set(cell, [it]);
+    }
+    return [...cells].map(([cell, items]) => {
+      const [x, z] = cell.split(',').map((n) => (Number(n) + 0.5) * BLOCK);
+      return { ...layer, items, id: `${name} ${cell}`, x, z };
+    });
+  });
+}
+
 const rough = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 0.88 });
 const molten = new THREE.MeshBasicMaterial({ toneMapped: false });
 const column = (() => {
   const shaft = new THREE.CylinderGeometry(COLUMN * 0.97, COLUMN * 1.02, 1, 6, 1);
   shaft.translate(0, 0.5, 0);
-  return shaft.toNonIndexed();
+  // Nobody ever sees the underside, and there are tens of thousands of these
+  const g = shaft.toNonIndexed();
+  const p = g.attributes.position;
+  const keep: number[] = [];
+  for (let i = 0; i < p.count; i += 3)
+    if ([0, 1, 2].some((k) => p.getY(i + k) > 0.5))
+      for (let k = 0; k < 3; k++) keep.push(p.getX(i + k), p.getY(i + k), p.getZ(i + k));
+  const open = new THREE.BufferGeometry();
+  open.setAttribute('position', new THREE.Float32BufferAttribute(keep, 3));
+  open.computeVertexNormals();
+  return open;
 })();
 const pine = (() => {
   const parts = [0, 1, 2].map((i) => {
@@ -378,37 +421,81 @@ function Plume({ x, y, z, still }: { x: number; y: number; z: number; still: boo
   );
 }
 
-export function Islands({
-  s,
-  still,
-  visibleAt,
-}: {
-  s: GameState;
-  still: boolean;
-  visibleAt: (x: number, z: number) => boolean;
-}) {
-  const layout = s.terrain.map((t) => t.terrain[0] + t.terrain[1]).join('');
-
+export function Islands({ s, still, showAll }: { s: GameState; still: boolean; showAll: boolean }) {
+  const layout = useMemo(
+    () => s.terrain.map((t) => t.terrain[0] + t.terrain[1]).join(''),
+    [s.terrain],
+  );
   const scenery = useMemo(() => buildScenery(s), [layout]);
-  useFrame(({ clock }) => {
+  const all = useMemo(
+    () =>
+      blocks({
+        basalt: { items: scenery.basalt, geometry: column, material: rough },
+        lava: { items: scenery.lava, geometry: column, material: molten, shadow: false },
+        pines: { items: scenery.pines, geometry: pine, material: rough, near: true },
+        shrubs: { items: scenery.shrubs, geometry: shrub, material: rough, near: true },
+        rocks: { items: scenery.rocks, geometry: rock, material: rough },
+      }),
+    [scenery],
+  );
+  // Blocks nobody has scouted are under solid cloud, so there is no point drawing them
+  const scouted = useMemo(() => {
+    const out = new Set<string>();
+    for (const t of s.terrain)
+      if (t.charted || showAll) {
+        const p = place(t.hex);
+        for (const [dx, dz] of [
+          [0, 0],
+          [2, 0],
+          [-2, 0],
+          [0, 2],
+          [0, -2],
+        ])
+          out.add(`${Math.floor((p.x + dx) / BLOCK)},${Math.floor((p.z + dz) / BLOCK)}`);
+      }
+    return out;
+  }, [s.terrain, showAll]);
+  const meshes = useRef(new Map<string, THREE.InstancedMesh>());
+  const plumes = useRef<THREE.Group>(null);
+  useFrame(({ clock, camera }) => {
     const pulse = still ? 1.5 : 1.45 + Math.sin(clock.elapsedTime * 1.1) * 0.25;
     molten.color.setScalar(pulse);
+    for (const b of all) {
+      const mesh = meshes.current.get(b.id);
+      if (!mesh) continue;
+      const far = Math.hypot(camera.position.x - b.x, camera.position.y, camera.position.z - b.z);
+      mesh.visible = scouted.has(b.id.split(' ')[1]) && !(b.near && far > 170);
+    }
+    if (plumes.current) plumes.current.visible = camera.position.y < FAR_VIEW * 1.6;
   });
+  const visibleAt = (x: number, z: number) => showAll || !!tileAt(s, hexAt(x, z))?.charted;
   return (
     <group>
-      <Instances items={scenery.basalt} geometry={column} material={rough} />
-      <Instances items={scenery.lava} geometry={column} material={molten} shadow={false} />
-      <Instances items={scenery.pines} geometry={pine} material={rough} />
-      <Instances items={scenery.shrubs} geometry={shrub} material={rough} />
-      <Instances items={scenery.rocks} geometry={rock} material={rough} />
-      {scenery.ruins.map((r) => (
-        <Ruin key={`${r.x},${r.z}`} {...r} />
+      {all.map((b) => (
+        <Instances
+          key={b.id}
+          items={b.items}
+          geometry={b.geometry}
+          material={b.material}
+          shadow={b.shadow}
+          onMesh={(mesh) => {
+            if (mesh) meshes.current.set(b.id, mesh);
+            else meshes.current.delete(b.id);
+          }}
+        />
       ))}
-      {scenery.plumes
-        .filter((p) => visibleAt(p.x, p.z))
-        .map((p) => (
-          <Plume key={`${p.x},${p.z}`} {...p} still={still} />
+      {scenery.ruins
+        .filter((r) => visibleAt(r.x, r.z))
+        .map((r) => (
+          <Ruin key={`${r.x},${r.z}`} {...r} />
         ))}
+      <group ref={plumes}>
+        {scenery.plumes
+          .filter((p) => visibleAt(p.x, p.z))
+          .map((p) => (
+            <Plume key={`${p.x},${p.z}`} {...p} still={still} />
+          ))}
+      </group>
     </group>
   );
 }

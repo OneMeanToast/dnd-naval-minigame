@@ -241,7 +241,7 @@ class NavalSoundEngine {
     hit: boolean,
     critical = false,
     shieldOnly = false,
-    destroyed = false
+    destroyed = false,
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || !this.whiteNoise || !this.brownNoise || this.muted) return;
@@ -358,7 +358,7 @@ class NavalSoundEngine {
   }
 
   public playArcaneAbility(
-    kind: 'lance' | 'ward' | 'disrupt' | 'veil' | 'teleport' | 'repair'
+    kind: 'lance' | 'ward' | 'disrupt' | 'veil' | 'teleport' | 'repair',
   ): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain || !this.whiteNoise || this.muted) return;

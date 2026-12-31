@@ -4,6 +4,7 @@ import { createGame, PREPARATIONS } from './scenarios';
 import { applyCommand } from './engine';
 import { SITES } from './sites';
 import { STATIONS } from './crew';
+import { MOST_PER_CLASS } from './fleets';
 const int = z.number().int().finite();
 const hex = z.object({ q: int.min(-100).max(200), r: int.min(0).max(100) }).strict();
 const id = z.string().min(1).max(200);
@@ -32,6 +33,18 @@ const status = z.enum([
   'aimed',
 ]);
 const station = z.enum(['captain', 'helm', 'gunner', 'arcanist', 'bosun', 'lookout']);
+const slot = int.min(1).max(8);
+const faction = z.enum(['kryn', 'concordance']);
+const archetype = z.enum([
+  'transport',
+  'line',
+  'ward',
+  'interceptor',
+  'command',
+  'interdictor',
+  'hunter',
+  'battery',
+]);
 const outcome = z.enum(['decisive_victory', 'partial_victory', 'withdrawal', 'defeat']);
 const token = z.enum([
   'enemy_command_disrupted',
@@ -44,6 +57,7 @@ const token = z.enum([
 ]);
 const simple = [
   'ADVANCE_PHASE',
+  'BACK_TO_CAMPAIGN',
   'CONFIRM_WAR_COUNCIL',
   'RESET_COUNCIL',
   'AUTO_DEPLOY',
@@ -62,10 +76,11 @@ const commandSchema = z.union([
         .object({
           difficulty: z.enum(['story', 'standard', 'hard']),
           operationBudget: int.min(0).max(99),
-          maxRounds: int.min(4).max(30),
+          maxRounds: int.min(4).max(60),
           fog: z.boolean(),
           showIntent: z.boolean(),
           shiftingIslands: z.boolean(),
+          turnOrder: z.enum(['initiative', 'sides']),
         })
         .partial()
         .strict(),
@@ -105,7 +120,38 @@ const commandSchema = z.union([
       natural: int.min(1).max(20).optional(),
     })
     .strict(),
-  z.object({ type: z.literal('SET_CREW'), station, name: z.string().max(200) }).strict(),
+  z
+    .object({
+      type: z.literal('SET_FLEET'),
+      faction,
+      fleet: z.partialRecord(archetype, int.min(0).max(MOST_PER_CLASS)),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('SET_PLAYER'),
+      slot,
+      patch: z
+        .object({
+          name: z.string().max(200),
+          bonus: int.min(-10).max(30),
+          station: station.nullable(),
+        })
+        .partial()
+        .strict(),
+    })
+    .strict(),
+  z.object({ type: z.literal('ASSIGN'), formationId: id, slot: slot.nullable() }).strict(),
+  z
+    .object({
+      type: z.literal('SET_INITIATIVE'),
+      slot: slot.optional(),
+      formationId: id.optional(),
+      total: int.min(-20).max(99),
+    })
+    .strict(),
+  z.object({ type: z.literal('WAIT'), formationId: id }).strict(),
+  z.object({ type: z.literal('REINFORCE'), faction, archetype, at: hex.optional() }).strict(),
   z.object({ type: z.literal('DEPLOY'), formationId: id, to: hex, facing }).strict(),
   z.object({ type: z.literal('ACTIVATE'), formationId: id }).strict(),
   z
@@ -178,7 +224,7 @@ const commandSchema = z.union([
 ]);
 const envelope = z
   .object({
-    schemaVersion: z.literal(2),
+    schemaVersion: z.literal(3),
     scenarioId: z.enum(['tutorial', 'shattered']),
     seed: int.min(0).max(4294967295),
     commands: z.array(commandSchema).max(10000),
@@ -204,7 +250,7 @@ export function parseSave(raw: string): GameState {
   const result = envelope.safeParse(data);
   if (!result.success)
     throw Error(
-      'Unsupported or corrupt save. This edition reads version 2 saves; battles from the first edition used a different sea chart and cannot be carried over.',
+      'Unsupported or corrupt save. This edition reads version 3 saves; earlier battles were fought on a much smaller sea chart and cannot be carried over.',
     );
   const s = replay(result.data.scenarioId, result.data.seed, result.data.commands as Command[]);
   if (
@@ -227,8 +273,14 @@ export const saveFile = (s: GameState) =>
   });
 export function outcomeReport(s: GameState) {
   return {
-    schemaVersion: 2,
-    crew: s.crew,
+    schemaVersion: 3,
+    players: s.players
+      .filter((p) => p.name)
+      .map((p) => ({
+        name: p.name,
+        station: p.station,
+        ships: s.formations.filter((f) => f.captain === p.slot).map((f) => f.name),
+      })),
     discoveries: s.sites
       .filter((x) => x.state !== 'open')
       .map((x) => ({ name: SITES[x.kind].name, result: x.state })),
@@ -290,10 +342,12 @@ export function outcomeReport(s: GameState) {
 }
 export function summary(s: GameState) {
   const r = outcomeReport(s);
-  return `BATTLE FOR THE SHATTERED TEETH\n${(s.outcome ?? 'in progress').replaceAll('_', ' ')} — round ${s.round} — seed ${s.seed}\n\nKryn survivors: ${r.survivors.filter((f) => f.faction === 'kryn').length}/${s.initialKryn}\nLosses: ${r.losses.map((f) => f.name).join(', ') || 'none'}\nObjectives: ${s.objectives.map((o) => `${o.label}: ${o.complete ? 'complete' : `${o.progress}/${o.required}`}`).join('; ')}\nPreparations: ${s.preparations.join(', ')}\nOperations: ${s.operations.map((o) => `${o.type}: ${o.outcome}`).join('; ') || 'none'}\nDiscoveries: ${r.discoveries.map((d) => `${d.name}: ${d.result}`).join('; ') || 'none'}\nCrew: ${
-    s.crew
-      .filter((c) => c.name)
-      .map((c) => `${c.name} (${STATIONS[c.station].label})`)
-      .join(', ') || 'not recorded'
+  return `BATTLE FOR THE SHATTERED TEETH\n${(s.outcome ?? 'in progress').replaceAll('_', ' ')} — round ${s.round} — seed ${s.seed}\n\nKryn survivors: ${r.survivors.filter((f) => f.faction === 'kryn').length}/${s.initialKryn}\nLosses: ${r.losses.map((f) => f.name).join(', ') || 'none'}\nObjectives: ${s.objectives.map((o) => `${o.label}: ${o.complete ? 'complete' : `${o.progress}/${o.required}`}`).join('; ')}\nPreparations: ${s.preparations.join(', ')}\nOperations: ${s.operations.map((o) => `${o.type}: ${o.outcome}`).join('; ') || 'none'}\nDiscoveries: ${r.discoveries.map((d) => `${d.name}: ${d.result}`).join('; ') || 'none'}\nPlayers: ${
+    r.players
+      .map((p) => {
+        const roles = [...p.ships, ...(p.station ? [STATIONS[p.station].label] : [])];
+        return `${p.name} (${roles.join(', ') || 'no post'})`;
+      })
+      .join('; ') || 'not recorded'
   }\nCampaign: ${JSON.stringify(s.campaign)}\n\nAdvantages: ${r.insertionAdvantage.join('; ') || 'none'}\nComplications: ${r.insertionComplication.join('; ') || 'none'}\nSuggested dungeon conditions — DM approval required: ${r.dungeonSuggestions.conditions.join('; ')}\n\nDM interventions: ${r.audit.map((e) => e.message).join('\n') || 'none'}`;
 }

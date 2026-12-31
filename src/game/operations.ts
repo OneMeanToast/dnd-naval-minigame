@@ -1,4 +1,4 @@
-import { EffectToken, Encounter, GameState, OperationOutcome } from './types';
+import { EffectToken, Encounter, Formation, GameState, OperationOutcome } from './types';
 import { distance } from './hex';
 export const EFFECTS: EffectToken[] = [
   'enemy_command_disrupted',
@@ -59,16 +59,19 @@ export const OPERATIONS: Record<
 export function operationTarget(s: GameState, id: string) {
   const op = OPERATIONS[id];
   if (!op) return undefined;
+  // With several candidates, the raid goes for whichever the fleet is closest to
+  const kryn = s.formations.filter((f) => f.faction === 'kryn' && f.hull > 0);
+  const reach = (f: Formation) => Math.min(...kryn.map((k) => distance(k.position, f.position)));
+  const nearest = (test: (f: Formation) => boolean) =>
+    s.formations.filter((f) => f.hull > 0 && test(f)).sort((a, b) => reach(a) - reach(b))[0];
   return (
-    s.formations.find(
-      (f) =>
-        f.hull > 0 &&
-        (op.target === 'damaged'
-          ? f.faction === 'kryn' && f.hull < f.maxHull
-          : op.target === 'echoes'
-            ? f.archetype === 'command'
-            : f.archetype === op.target),
-    ) ?? (id === 'break_the_ward' ? s.formations.find((f) => f.static && f.hull > 0) : undefined)
+    nearest((f) =>
+      op.target === 'damaged'
+        ? f.faction === 'kryn' && f.hull < f.maxHull
+        : op.target === 'echoes'
+          ? f.archetype === 'command'
+          : f.archetype === op.target,
+    ) ?? (id === 'break_the_ward' ? nearest((f) => f.static) : undefined)
   );
 }
 export function operationReason(s: GameState, id: string) {

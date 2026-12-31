@@ -2,9 +2,10 @@
 import { useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { key } from '@/game/hex';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { toOffset } from '@/game/hex';
 import { GameState } from '@/game/types';
-import { boardSize, COLORS, hash, place } from './layout';
+import { boardSize, COLORS, FAR_VIEW, hash, place } from './layout';
 import { Instances } from './Islands';
 
 const SKY = {
@@ -69,7 +70,7 @@ export function DistantTeeth({ width, height }: { width: number; height: number 
   const items = useMemo(() => {
     const { maxX, maxZ } = boardSize(width, height);
     const out = [];
-    for (let i = 0; i < 110; i++) {
+    for (let i = 0; i < 130; i++) {
       const a = hash(i, 1) * Math.PI * 2;
       // Leave the eastern horizon clear for the Astrolabe
       if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.5) continue;
@@ -92,89 +93,120 @@ export function DistantTeeth({ width, height }: { width: number; height: number 
   return <Instances items={items} geometry={spire} material={farRock} shadow={false} />;
 }
 
+const puffShape = new THREE.IcosahedronGeometry(1, 1);
+const drifting = { uTime: { value: 0 } };
+const puffMaterial = new THREE.MeshStandardMaterial({
+  color: '#8d8abb',
+  emissive: '#332e5c',
+  emissiveIntensity: 0.55,
+  flatShading: true,
+  roughness: 1,
+});
+// The slow bob happens on the graphics card, so thousands of puffs cost nothing per frame
+puffMaterial.onBeforeCompile = (shader) => {
+  shader.uniforms.uTime = drifting.uTime;
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', '#include <common>\nuniform float uTime;')
+    .replace(
+      '#include <begin_vertex>',
+      `vec3 transformed = position;
+       float phase = instanceMatrix[3].x * 1.7 + instanceMatrix[3].z * 2.3;
+       transformed += vec3(sin(uTime*.25+phase)*.14, sin(uTime*.4+phase*2.)*.12, 0.);`,
+    );
+};
+type Puff = { tile: number; x: number; y: number; z: number; size: number; spin: number };
+const BANK = 14;
+
+/** One square of the cloud. It only does any work while some of its puffs are rolling back. */
+function Bank({ puffs, open, still }: { puffs: Puff[]; open: Uint8Array; still: boolean }) {
+  const ref = useRef<THREE.InstancedMesh>(null);
+  const scale = useRef<Float32Array | null>(null);
+  const settled = useRef<Uint8Array | null>(null);
+  const [cx, cz] = useMemo(
+    () => [
+      puffs.reduce((a, p) => a + p.x, 0) / puffs.length,
+      puffs.reduce((a, p) => a + p.z, 0) / puffs.length,
+    ],
+    [puffs],
+  );
+  useFrame(({ camera }, dt) => {
+    const mesh = ref.current;
+    if (!mesh) return;
+    const first = !scale.current;
+    scale.current ??= new Float32Array(puffs.map((p) => (open[p.tile] ? 0 : 1)));
+    const size = scale.current;
+    if (settled.current !== open || first) {
+      const step = Math.min(dt, 0.1);
+      let busy = false;
+      let changed = first;
+      puffs.forEach((p, i) => {
+        const goal = open[p.tile] ? 0 : 1;
+        if (size[i] === goal && !first) return;
+        const next =
+          still || first
+            ? goal
+            : Math.sign(goal - size[i]) * step * (0.9 + hash(i) * 0.9) + size[i];
+        size[i] = Math.max(0, Math.min(1, next));
+        if (size[i] !== goal) busy = true;
+        changed = true;
+        const r = p.size * size[i];
+        dummy.position.set(p.x, p.y + (1 - size[i]) * 1.2, p.z);
+        dummy.scale.set(r * 1.25, r * 0.62, r * 1.1);
+        dummy.rotation.y = p.spin;
+        dummy.updateMatrix();
+        mesh.setMatrixAt(i, dummy.matrix);
+      });
+      if (changed) mesh.instanceMatrix.needsUpdate = true;
+      if (first) mesh.computeBoundingSphere();
+      if (!busy) {
+        settled.current = open;
+        mesh.userData.empty = size.every((v) => v === 0);
+      }
+    }
+    // From high up the sea shader paints the overcast instead
+    const far = Math.hypot(camera.position.x - cx, camera.position.y, camera.position.z - cz);
+    mesh.visible = !mesh.userData.empty && camera.position.y < FAR_VIEW && far < 330;
+  });
+  return (
+    <instancedMesh ref={ref} args={[puffShape, puffMaterial, puffs.length]} raycast={() => null} />
+  );
+}
+const dummy = new THREE.Object3D();
+
 /** Banks of cloud sitting on every hex nobody has scouted; they roll back as ships see further. */
 export function Uncharted({ s, still }: { s: GameState; still: boolean }) {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const puffs = useMemo(
-    () =>
-      s.terrain.flatMap((t, tile) => {
-        const p = place(t.hex);
-        return [0, 1].map((i) => ({
-          tile,
-          x: p.x + (hash(p.x + i, p.z) - 0.5) * 1.8 + (i ? 0.9 : -0.5),
-          z: p.z + (hash(p.z + i, p.x) - 0.5) * 1.8 + (i ? 0.7 : -0.6),
-          y: 0.25 + hash(p.x, p.z + i) * 0.7,
-          size: 1.55 + hash(p.x * 2 + i, p.z) * 0.9,
-          spin: hash(p.z, i) * 6,
-        }));
-      }),
-    // The set of hexes is fixed for a scenario; charting only changes sizes.
-
-    [s.gameId],
-  );
-  const scale = useRef<Float32Array | null>(null);
+  const banks = useMemo(() => {
+    const out = new Map<string, Puff[]>();
+    s.terrain.forEach((t, tile) => {
+      const p = place(t.hex);
+      const { col, row } = toOffset(t.hex);
+      const id = `${Math.floor(col / BANK)},${Math.floor(row / BANK)}`;
+      const list = out.get(id) ?? [];
+      out.set(id, list);
+      for (const i of [0, 1])
+        if (i === 0 || hash(p.z, p.x) > 0.35)
+          list.push({
+            tile,
+            x: p.x + (hash(p.x + i, p.z) - 0.5) * 1.8 + (i ? 0.9 : -0.5),
+            z: p.z + (hash(p.z + i, p.x) - 0.5) * 1.8 + (i ? 0.7 : -0.6),
+            y: 0.25 + hash(p.x, p.z + i) * 0.7,
+            size: 1.7 + hash(p.x * 2 + i, p.z) * 0.9,
+            spin: hash(p.z, i) * 6,
+          });
+    });
+    return [...out];
+    // The set of hexes is fixed for a battle; charting only changes sizes.
+  }, [s.gameId]);
   const open = useMemo(
     () => new Uint8Array(s.terrain.map((t) => (t.charted ? 1 : 0))),
     [s.terrain],
   );
-  const o = useMemo(() => new THREE.Object3D(), []);
-  const time = useRef(0);
-  const drawn = useRef<Uint8Array | null>(null);
   useFrame((_, dt) => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    const first = !scale.current || scale.current.length !== puffs.length;
-    if (first) scale.current = new Float32Array(puffs.map((p) => (open[p.tile] ? 0 : 1)));
-    time.current += dt;
-    const settled = drawn.current === open;
-    if (settled && !first && time.current < 0.06) return;
-    const step = Math.min(time.current, 0.1);
-    time.current = 0;
-    let busy = false;
-    const t = still ? 0 : performance.now() / 1000;
-    puffs.forEach((p, i) => {
-      const goal = open[p.tile] ? 0 : 1;
-      const now = scale.current![i];
-      if (now === 0 && goal === 0 && !first) return;
-      const next = still
-        ? goal
-        : goal > now
-          ? Math.min(goal, now + step * 2)
-          : Math.max(goal, now - step * (0.9 + hash(i) * 0.9));
-      if (next !== goal) busy = true;
-      scale.current![i] = next;
-      const size = p.size * next;
-      o.position.set(
-        p.x + Math.sin(t * 0.25 + p.spin) * 0.25,
-        p.y + (1 - next) * 1.2 + Math.sin(t * 0.4 + p.spin * 2) * 0.1,
-        p.z,
-      );
-      o.scale.set(size * 1.25, size * 0.62, size * 1.1);
-      o.rotation.y = p.spin;
-      o.updateMatrix();
-      mesh.setMatrixAt(i, o.matrix);
-    });
-    mesh.instanceMatrix.needsUpdate = true;
-    if (!busy) drawn.current = open;
+    if (!still) drifting.uTime.value += Math.min(dt, 0.1);
   });
-  return (
-    <instancedMesh
-      key={s.gameId}
-      ref={ref}
-      args={[undefined, undefined, puffs.length]}
-      frustumCulled={false}
-      raycast={() => null}
-    >
-      <icosahedronGeometry args={[1, 1]} />
-      <meshStandardMaterial
-        color="#8d8abb"
-        emissive="#332e5c"
-        emissiveIntensity={0.55}
-        flatShading
-        roughness={1}
-      />
-    </instancedMesh>
-  );
+  return banks.map(([id, puffs]) => (
+    <Bank key={`${s.gameId} ${id}`} puffs={puffs} open={open} still={still} />
+  ));
 }
 
 const stormCloud = new THREE.MeshStandardMaterial({
@@ -190,49 +222,65 @@ const bolt = new THREE.MeshBasicMaterial({
   color: new THREE.Color('#d9c4ff').multiplyScalar(2.4),
   toneMapped: false,
 });
-function Storm({ x, z, still }: { x: number; z: number; still: boolean }) {
-  const ref = useRef<THREE.Group>(null);
-  const flash = useRef<THREE.Group>(null);
-  const seed = hash(x, z) * 10;
+const stormShape = new THREE.IcosahedronGeometry(0.82, 1);
+const boltShape = mergeGeometries([
+  new THREE.BoxGeometry(0.05, 1, 0.05).rotateZ(0.35).translate(0.2, 1.45, 0),
+  new THREE.BoxGeometry(0.05, 1, 0.05).rotateZ(-0.4).translate(0.15, 0.6, 0.05),
+])!;
+const CELL = 9;
+/** Every scouted storm on the chart, spun and lit as two batches. */
+export function Storms({ s, still, showAll }: { s: GameState; still: boolean; showAll: boolean }) {
+  const cells = useMemo(
+    () =>
+      s.terrain
+        .filter((t) => t.terrain === 'arcane_storm' && (t.charted || showAll))
+        .map((t) => {
+          const p = place(t.hex);
+          return { ...p, seed: hash(p.x, p.z) * 10 };
+        }),
+    [s.terrain, showAll],
+  );
+  const clouds = useRef<THREE.InstancedMesh>(null);
+  const bolts = useRef<THREE.InstancedMesh>(null);
   useFrame(({ clock }) => {
-    const t = still ? seed : clock.elapsedTime + seed;
-    if (ref.current) ref.current.rotation.y = -t * 0.7;
-    if (flash.current)
-      flash.current.visible = !still && Math.sin(t * 2.1) + Math.sin(t * 7.7) > 1.62;
+    if (!clouds.current || !bolts.current) return;
+    cells.forEach((c, n) => {
+      const t = (still ? 0 : clock.elapsedTime) + c.seed;
+      for (let i = 0; i < CELL; i++) {
+        const a = i * 0.9 + t * 0.7;
+        const r = 0.35 + i * 0.14;
+        dummy.position.set(c.x + Math.cos(a) * r, 2.1 + (i % 3) * 0.22, c.z + Math.sin(a) * r);
+        dummy.scale.set(0.78, 0.44, 0.62);
+        dummy.rotation.y = i - t * 0.7;
+        dummy.updateMatrix();
+        clouds.current!.setMatrixAt(n * CELL + i, dummy.matrix);
+      }
+      const lit = !still && Math.sin(t * 2.1) + Math.sin(t * 7.7) > 1.62;
+      dummy.position.set(c.x, 0, c.z);
+      dummy.scale.setScalar(lit ? 1 : 0);
+      dummy.rotation.y = c.seed;
+      dummy.updateMatrix();
+      bolts.current!.setMatrixAt(n, dummy.matrix);
+    });
+    clouds.current.instanceMatrix.needsUpdate = true;
+    bolts.current.instanceMatrix.needsUpdate = true;
   });
+  if (!cells.length) return null;
   return (
-    <group position={[x, 0, z]}>
-      <group ref={ref}>
-        {Array.from({ length: 9 }, (_, i) => {
-          const a = i * 0.9;
-          const r = 0.35 + i * 0.14;
-          return (
-            <mesh
-              key={i}
-              material={stormCloud}
-              position={[Math.cos(a) * r, 2.1 + (i % 3) * 0.22, Math.sin(a) * r]}
-              scale={[0.75, 0.42, 0.6]}
-              rotation-y={i}
-            >
-              <icosahedronGeometry args={[0.72 + (i % 2) * 0.2, 1]} />
-            </mesh>
-          );
-        })}
-      </group>
-      <group ref={flash}>
-        <mesh material={bolt} position={[0.2, 1.45, 0]} rotation-z={0.35}>
-          <boxGeometry args={[0.05, 1, 0.05]} />
-        </mesh>
-        <mesh material={bolt} position={[0.15, 0.6, 0.05]} rotation-z={-0.4}>
-          <boxGeometry args={[0.05, 1, 0.05]} />
-        </mesh>
-      </group>
+    <group key={cells.length}>
+      <instancedMesh
+        ref={clouds}
+        args={[stormShape, stormCloud, cells.length * CELL]}
+        frustumCulled={false}
+        raycast={() => null}
+      />
+      <instancedMesh
+        ref={bolts}
+        args={[boltShape, bolt, cells.length]}
+        frustumCulled={false}
+        raycast={() => null}
+      />
     </group>
   );
-}
-export function Storms({ s, still, showAll }: { s: GameState; still: boolean; showAll: boolean }) {
-  return s.terrain
-    .filter((t) => t.terrain === 'arcane_storm' && (t.charted || showAll))
-    .map((t) => <Storm key={key(t.hex)} {...place(t.hex)} still={still} />);
 }
 export const haze = COLORS.haze;

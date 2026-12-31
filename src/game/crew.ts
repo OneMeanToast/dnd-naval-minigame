@@ -1,8 +1,8 @@
-import { Settings, Station } from './types';
+import { GameState, Settings, Station } from './types';
 
 /**
- * Six seats, one per player character. Each may act once per round on whichever ship is
- * activating. The player rolls a real d20; the DM enters the total.
+ * Six stations, each of which may act once per round on whichever Kryn ship is activating. Players
+ * can take one on top of (or instead of) a ship. They roll a real d20; the DM enters the total.
  */
 export const STATIONS: Record<
   Station,
@@ -55,3 +55,6 @@ export const STATION_IDS = Object.keys(STATIONS) as Station[];
 export const crewDC = (settings: Settings) =>
   settings.difficulty === 'story' ? 11 : settings.difficulty === 'hard' ? 15 : 13;
 export const MAX_AP = 3;
+/** The player at a station, or the station's own name when nobody has claimed it. */
+export const crewName = (s: GameState, station: Station) =>
+  s.players.find((p) => p.station === station)?.name || STATIONS[station].label;

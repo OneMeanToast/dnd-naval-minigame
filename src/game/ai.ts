@@ -1,21 +1,95 @@
-import { Command, GameState } from './types';
+import { Command, Formation, GameState, Hex } from './types';
 import {
   applyCommand,
+  eligible,
   has,
   living,
   reachable,
   targetReason,
   visible,
   attackModifiers,
-  passable,
+  navigable,
 } from './engine';
-import { distance, fromOffset, key, neighbors } from './hex';
+import { directions, distance, toOffset } from './hex';
+/** Sailing distance to `goal` from every hex, ignoring other ships; -1 where there is no way. */
+function routeField(s: GameState, f: Formation, goal: Hex) {
+  const { width: W, height: H } = s;
+  const field = new Int16Array(W * H).fill(-1);
+  const start = toOffset(goal);
+  if (start.col < 0 || start.row < 0 || start.col >= W || start.row >= H) return field;
+  const queue = [start.row * W + start.col];
+  field[queue[0]] = 0;
+  for (const i of queue) {
+    const col = i % W;
+    const row = (i - col) / W;
+    const shift = row & 1;
+    for (const [c, r] of [
+      [col - 1, row],
+      [col + 1, row],
+      [col - 1 + shift, row - 1],
+      [col + shift, row - 1],
+      [col - 1 + shift, row + 1],
+      [col + shift, row + 1],
+    ]) {
+      if (c < 0 || r < 0 || c >= W || r >= H) continue;
+      const n = r * W + c;
+      if (field[n] >= 0 || !navigable(s, f, s.terrain[n].hex)) continue;
+      field[n] = field[i] + 1;
+      queue.push(n);
+    }
+  }
+  return field;
+}
+
+/** How far from its post a Concordance ship will chase, and how far it will chase a transport. */
+const PURSUIT = 20;
+const ALARM = 34;
+
+/** Where a ship wants to be, using only what its own side can see. */
+function heading(s: GameState, f: Formation, enemies: Formation[]): Hex | null {
+  const nearest = (list: Hex[]) =>
+    [...list].sort((a, b) => distance(a, f.position) - distance(b, f.position))[0] ?? null;
+  const gate = () =>
+    nearest(s.terrain.filter((t) => t.terrain === 'astrolabe_perimeter').map((t) => t.hex));
+  const threat = [...enemies].sort(
+    (a, b) =>
+      distance(f.position, a.position) -
+      (a.isAssaultCapable ? 3 : 0) -
+      (distance(f.position, b.position) - (b.isAssaultCapable ? 3 : 0)),
+  )[0];
+  if (f.faction === 'kryn') {
+    if (f.isAssaultCapable) {
+      // Heave to behind the escorts while they clear the way, but not forever
+      const escorts = living(s, 'kryn').some((x) => !x.isAssaultCapable);
+      const blocked = enemies.some((e) => !e.static && distance(e.position, f.position) <= 5);
+      return escorts && blocked && s.round < s.settings.maxRounds * 0.6 ? null : gate();
+    }
+    const charge = living(s, 'kryn').find((x) => x.isAssaultCapable);
+    if (threat && (!charge || distance(threat.position, charge.position) <= 16))
+      return threat.position;
+    // Screen a little ahead of the transport rather than racing off alone
+    const front = gate();
+    if (!charge || !front) return front;
+    return distance(f.position, front) > distance(charge.position, front) - 5 ? front : null;
+  }
+  if (threat) {
+    const range = distance(threat.position, f.position);
+    if (range <= (threat.isAssaultCapable ? ALARM : PURSUIT)) return threat.position;
+  }
+  // Nothing in reach: patrol a loose circle round the post, a different leg every round
+  const leg = directions[(s.round + f.post.q + f.post.r + 600) % 6];
+  const beat = [5, 4, 3, 2, 1, 0]
+    .map((n) => ({ q: f.post.q + leg.q * n, r: f.post.r + leg.r * n }))
+    .find((h) => navigable(s, f, h));
+  return beat ?? f.post;
+}
+
 export function recommend(s: GameState): { command: Command; reason: string } | null {
   if (!s.phase.startsWith('battle_') || s.paused) return null;
   const side = s.phase === 'battle_kryn_activation' ? 'kryn' : 'concordance';
   if (!s.activeFormationId) {
-    const candidates = living(s, side)
-      .filter((f) => !f.activatedThisRound)
+    const candidates = eligible(s)
+      .filter((f) => f.faction === side)
       .sort(
         (a, b) =>
           Number(b.isAssaultCapable) - Number(a.isAssaultCapable) || a.id.localeCompare(b.id),
@@ -53,31 +127,21 @@ export function recommend(s: GameState): { command: Command; reason: string } | 
         })),
     )
     .sort((a, b) => b.score - a.score);
-  const goal = f.isAssaultCapable
-    ? s.terrain
-        .filter((t) => t.terrain === 'astrolabe_perimeter')
-        .sort((a, b) => distance(a.hex, f.position) - distance(b.hex, f.position))[0]?.hex
-    : enemies.sort(
-        (a, b) =>
-          distance(f.position, a.position) -
-          (a.isAssaultCapable ? 3 : 0) -
-          (distance(f.position, b.position) - (b.isAssaultCapable ? 3 : 0)),
-      )[0]?.position;
-  const routeCosts = new Map<string, number>();
-  if (goal) {
-    routeCosts.set(key(goal), 0);
-    const queue = [goal];
-    for (let i = 0; i < queue.length; i++) {
-      const h = queue[i];
-      for (const n of neighbors(h)) {
-        if (routeCosts.has(key(n)) || !passable(s, f, n)) continue;
-        routeCosts.set(key(n), routeCosts.get(key(h))! + 1);
-        queue.push(n);
-      }
-    }
-  }
-  const routeDistance = (h: typeof f.position) =>
-    routeCosts.get(key(h)) ?? (goal ? distance(h, goal) + 100 : 100);
+  const goal = heading(s, f, enemies);
+  const route = goal ? routeField(s, f, goal) : null;
+  const routeDistance = (h: Hex) => {
+    const { col, row } = toOffset(h);
+    const steps = route?.[row * s.width + col] ?? -1;
+    return steps >= 0 ? steps : 1000 + (goal ? distance(h, goal) : 0);
+  };
+  const advance = (reason: string) => {
+    const best = [...reachable(s, f).values()]
+      .map((path) => ({ path, left: routeDistance(path.at(-1)!) }))
+      .sort((a, b) => a.left - b.left)[0];
+    return best && best.left < routeDistance(f.position)
+      ? { command: { type: 'MOVE', formationId: f.id, path: best.path } as Command, reason }
+      : null;
+  };
   const damagedAlly = living(s, side)
     .filter((a) => a.shields < a.maxShields - 20 && distance(f.position, a.position) <= 4)
     .sort((a, b) => Number(b.isAssaultCapable) - Number(a.isAssaultCapable))[0];
@@ -102,14 +166,8 @@ export function recommend(s: GameState): { command: Command; reason: string } | 
       reason: 'Emergency repairs to preserve the insertion force.',
     };
   if (goal && f.isAssaultCapable) {
-    const paths = [...reachable(s, f).values()].sort(
-      (a, b) => routeDistance(a.at(-1)!) - routeDistance(b.at(-1)!),
-    );
-    if (paths[0] && routeDistance(paths[0].at(-1)!) < routeDistance(f.position))
-      return {
-        command: { type: 'MOVE', formationId: f.id, path: paths[0] },
-        reason: 'Advance transport toward the insertion approach.',
-      };
+    const move = advance('Advance transport toward the insertion approach.');
+    if (move) return move;
   }
   if (shots.length) return shots[0];
   if (f.hull < f.maxHull / 2 && f.abilityCharges.repair > 0 && !f.cooldowns.repair)
@@ -127,25 +185,12 @@ export function recommend(s: GameState): { command: Command; reason: string } | 
       };
   }
   if (goal && !f.static) {
-    const paths = [...reachable(s, f).values()].sort(
-      (a, b) => routeDistance(a.at(-1)!) - routeDistance(b.at(-1)!),
+    const move = advance(
+      enemies.length
+        ? 'Close on a detected threat through a legal channel.'
+        : 'Hold station; no detected enemy position is used.',
     );
-    if (paths[0] && routeDistance(paths[0].at(-1)!) < routeDistance(f.position))
-      return {
-        command: { type: 'MOVE', formationId: f.id, path: paths[0] },
-        reason: 'Close on a detected threat through a legal channel.',
-      };
-  }
-  if (!goal && !f.static) {
-    const patrol = fromOffset(side === 'kryn' ? s.width - 3 : 3, Math.floor(s.height / 2));
-    const paths = [...reachable(s, f).values()].sort(
-      (a, b) => distance(a.at(-1)!, patrol) - distance(b.at(-1)!, patrol),
-    );
-    if (paths[0] && distance(paths[0].at(-1)!, patrol) < distance(f.position, patrol))
-      return {
-        command: { type: 'MOVE', formationId: f.id, path: paths[0] },
-        reason: 'Patrol the approach; no detected enemy position is used.',
-      };
+    if (move) return move;
   }
   return end;
 }

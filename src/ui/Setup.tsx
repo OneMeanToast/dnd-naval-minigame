@@ -2,8 +2,14 @@
 import { useRef, useState } from 'react';
 import { PREPARATIONS } from '@/game/scenarios';
 import { Campaign, Command, GameState, Preparation, Settings } from '@/game/types';
-import { CrewNames, Dialog } from './Dialogs';
+import { DEFAULT_FLEETS, fleetSize, MOST_PER_SIDE } from '@/game/fleets';
+import { Dialog } from './Dialogs';
+import { FleetBuilder } from './Fleets';
 import { Icon } from './icons';
+import { PlayerSeats } from './Players';
+
+const versus = (id: 'tutorial' | 'shattered') =>
+  `${fleetSize(DEFAULT_FLEETS[id].kryn)} ships against ${fleetSize(DEFAULT_FLEETS[id].concordance)}`;
 
 export function Title({
   saved,
@@ -25,8 +31,8 @@ export function Title({
     <main className="title">
       <h1>Battle for the Shattered Teeth</h1>
       <p>
-        Take a Kryn fleet through uncharted islands to the Meridian Astrolabe. One DM, six players,
-        real dice.
+        Take a Kryn fleet through a hundred uncharted islands to the Meridian Astrolabe. One DM, up
+        to eight captains, real dice.
       </p>
       <div className="menu">
         {saved && (
@@ -35,10 +41,10 @@ export function Title({
           </button>
         )}
         <button className={saved ? '' : 'primary'} onClick={() => onBegin('shattered', n)}>
-          Begin the assault<small>7 ships against 9, about 10 rounds</small>
+          Begin the assault<small>{versus('shattered')}, or any fleets you choose</small>
         </button>
         <button onClick={() => onBegin('tutorial', n)}>
-          Play a skirmish<small>3 ships against 4, a good way to learn</small>
+          Play a skirmish<small>{versus('tutorial')} on a smaller sea, a good way to learn</small>
         </button>
       </div>
       <div className="extras">
@@ -48,7 +54,7 @@ export function Title({
         <button className="link" onClick={() => file.current?.click()}>
           Open a saved file
         </button>
-        <label title="The same seed always gives the same storms and dice">
+        <label title="Every seed is a different sea. The same seed always gives the same islands, storms and dice">
           Seed{' '}
           <input
             id="seed"
@@ -109,14 +115,15 @@ const STORY: {
     id: 'khedrisilPosture',
     ask: 'How is Khedrisil placed?',
     options: [
-      ['prepared', 'Ready for you', 'Reserves arrive round 4'],
-      ['disrupted', 'Off balance', 'Reserves round 6, shaken crews'],
-      ['fixated_on_aerenya', 'Fixed on Aerenya', 'Reserves round 7, flagship idle 2 rounds'],
+      ['prepared', 'Ready for you', 'Reserves arrive early'],
+      ['disrupted', 'Off balance', 'Late reserves, shaken crews'],
+      ['fixated_on_aerenya', 'Fixed on Aerenya', 'Latest reserves, flagship idle 2 rounds'],
       ['severely_weakened', 'Badly weakened', 'No charges, no enemy lances'],
     ],
   },
 ];
 
+const STEPS = ['The story', 'The fleets', 'The players'];
 export function CampaignSetup({
   s,
   dispatch,
@@ -126,91 +133,150 @@ export function CampaignSetup({
   dispatch: (c: Command) => boolean;
   onBack: () => void;
 }) {
+  const [step, setStep] = useState(0);
   const set = (patch: Partial<Settings>) => dispatch({ type: 'SET_SETTINGS', patch });
   return (
-    <Dialog title="What has happened so far" wide>
-      <p className="lede">
-        Your party’s choices shape this battle. Set what really happened at your table.
-      </p>
-      {STORY.map((q) => (
-        <fieldset key={q.id} className="story">
-          <legend>{q.ask}</legend>
-          {q.options.map(([value, label, effect]) => (
-            <button
-              key={value}
-              aria-pressed={s.campaign[q.id] === value}
-              className={s.campaign[q.id] === value ? 'on' : ''}
-              onClick={() =>
-                dispatch({
-                  type: 'SET_CAMPAIGN',
-                  patch: { [q.id]: value } as Partial<Campaign>,
-                })
-              }
-            >
-              {label}
-              <small>{effect}</small>
-            </button>
-          ))}
-        </fieldset>
-      ))}
-      <fieldset className="story">
-        <legend>How hard should it be?</legend>
-        {(
-          [
-            ['story', 'Story', 'Weaker enemy hulls, crew DC 11'],
-            ['standard', 'Standard', 'Crew DC 13'],
-            ['hard', 'Hard', 'Tougher enemy hulls, crew DC 15'],
-          ] as const
-        ).map(([v, label, effect]) => (
+    <Dialog
+      key={step}
+      title={['What has happened so far', 'Choose the fleets', 'Who is playing?'][step]}
+      wide
+    >
+      <nav className="steps" aria-label="Setup steps">
+        {STEPS.map((label, i) => (
           <button
-            key={v}
-            aria-pressed={s.settings.difficulty === v}
-            className={s.settings.difficulty === v ? 'on' : ''}
-            onClick={() => set({ difficulty: v })}
+            key={label}
+            className={i === step ? 'on' : ''}
+            aria-current={i === step ? 'step' : undefined}
+            onClick={() => setStep(i)}
           >
             {label}
-            <small>{effect}</small>
           </button>
         ))}
-      </fieldset>
-      <div className="grid4">
-        <label>
-          Round limit
-          <input
-            id="max-rounds"
-            type="number"
-            min={4}
-            max={30}
-            defaultValue={s.settings.maxRounds}
-            onBlur={(e) => {
-              const v = Math.max(4, Math.min(30, Math.round(Number(e.target.value) || 16)));
-              e.target.value = String(v);
-              set({ maxRounds: v });
-            }}
-          />
-        </label>
-        <label>
-          Raids allowed
-          <input
-            id="raids"
-            type="number"
-            min={0}
-            max={9}
-            defaultValue={s.settings.operationBudget}
-            onBlur={(e) => {
-              const v = Math.max(0, Math.min(9, Math.round(Number(e.target.value) || 0)));
-              e.target.value = String(v);
-              set({ operationBudget: v });
-            }}
-          />
-        </label>
-      </div>
-      <h3>Who takes each station?</h3>
-      <CrewNames s={s} dispatch={dispatch} />
+      </nav>
+      {step === 0 && (
+        <>
+          <p className="lede">
+            Your party’s choices shape this battle. Set what really happened at your table.
+          </p>
+          {STORY.map((q) => (
+            <fieldset key={q.id} className="story">
+              <legend>{q.ask}</legend>
+              {q.options.map(([value, label, effect]) => (
+                <button
+                  key={value}
+                  aria-pressed={s.campaign[q.id] === value}
+                  className={s.campaign[q.id] === value ? 'on' : ''}
+                  onClick={() =>
+                    dispatch({
+                      type: 'SET_CAMPAIGN',
+                      patch: { [q.id]: value } as Partial<Campaign>,
+                    })
+                  }
+                >
+                  {label}
+                  <small>{effect}</small>
+                </button>
+              ))}
+            </fieldset>
+          ))}
+          <fieldset className="story">
+            <legend>How hard should it be?</legend>
+            {(
+              [
+                ['story', 'Story', 'Weaker enemy hulls, crew DC 11'],
+                ['standard', 'Standard', 'Crew DC 13'],
+                ['hard', 'Hard', 'Tougher enemy hulls, crew DC 15'],
+              ] as const
+            ).map(([v, label, effect]) => (
+              <button
+                key={v}
+                aria-pressed={s.settings.difficulty === v}
+                className={s.settings.difficulty === v ? 'on' : ''}
+                onClick={() => set({ difficulty: v })}
+              >
+                {label}
+                <small>{effect}</small>
+              </button>
+            ))}
+          </fieldset>
+          <div className="grid4">
+            <label>
+              Round limit
+              <input
+                id="max-rounds"
+                type="number"
+                min={4}
+                max={60}
+                defaultValue={s.settings.maxRounds}
+                onBlur={(e) => {
+                  const v = Math.max(4, Math.min(60, Math.round(Number(e.target.value) || 30)));
+                  e.target.value = String(v);
+                  set({ maxRounds: v });
+                }}
+              />
+            </label>
+            <label>
+              Raids allowed
+              <input
+                id="raids"
+                type="number"
+                min={0}
+                max={9}
+                defaultValue={s.settings.operationBudget}
+                onBlur={(e) => {
+                  const v = Math.max(0, Math.min(9, Math.round(Number(e.target.value) || 0)));
+                  e.target.value = String(v);
+                  set({ operationBudget: v });
+                }}
+              />
+            </label>
+          </div>
+        </>
+      )}
+      {step === 1 && (
+        <>
+          <p className="lede">
+            Bring as many ships as you like, up to {MOST_PER_SIDE} a side. You can also send in
+            reinforcements during the battle.
+          </p>
+          <FleetBuilder s={s} dispatch={dispatch} />
+        </>
+      )}
+      {step === 2 && (
+        <>
+          <p className="lede">
+            Up to eight players. Each acts on their own initiative with whatever ships you give
+            them; the DM sails the rest. All of this can change mid-battle.
+          </p>
+          <PlayerSeats s={s} dispatch={dispatch} />
+          <fieldset className="story">
+            <legend>Turn order</legend>
+            {(
+              [
+                ['initiative', 'Initiative', 'Every ship, friend and foe, acts on its own count'],
+                ['sides', 'Fleets alternate', 'One Kryn ship, then one enemy, in any order'],
+              ] as const
+            ).map(([v, label, effect]) => (
+              <button
+                key={v}
+                aria-pressed={s.settings.turnOrder === v}
+                className={s.settings.turnOrder === v ? 'on' : ''}
+                onClick={() => set({ turnOrder: v })}
+              >
+                {label}
+                <small>{effect}</small>
+              </button>
+            ))}
+          </fieldset>
+        </>
+      )}
       <footer>
-        <button onClick={onBack}>Back</button>
-        <button className="primary" onClick={() => dispatch({ type: 'ADVANCE_PHASE' })}>
-          To the war council
+        <button onClick={() => (step ? setStep(step - 1) : onBack())}>Back</button>
+        <button
+          className="primary"
+          onClick={() => (step < 2 ? setStep(step + 1) : dispatch({ type: 'ADVANCE_PHASE' }))}
+        >
+          {step < 2 ? STEPS[step + 1] : 'To the war council'}
         </button>
       </footer>
     </Dialog>
@@ -264,6 +330,7 @@ export function WarCouncil({ s, dispatch }: { s: GameState; dispatch: (c: Comman
         })}
       </ul>
       <footer>
+        <button onClick={() => dispatch({ type: 'BACK_TO_CAMPAIGN' })}>Back</button>
         <span className="quiet">
           {chosen.length === 3 ? 'Ready.' : `Choose ${3 - chosen.length} more.`}
         </span>

@@ -1,4 +1,6 @@
+import { execFile } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
+import { promisify } from 'node:util';
 import { recommend } from './ai';
 import { MAX_AP, STATION_IDS } from './crew';
 import { applyCommand, siteInReach } from './engine';
@@ -8,7 +10,7 @@ import { Command, GameState } from './types';
 
 /**
  * Plays whole battles headlessly to check the odds. "fleet" is the ships alone; "party" adds six
- * players rolling d20+5 at their stations and investigating anything they happen to sail past.
+ * stations rolling d20+5 and investigating anything they happen to sail past.
  */
 const SEEDS = 20;
 const apply = (s: GameState, c: Command) => {
@@ -25,7 +27,6 @@ type Row = {
   krynSurvivors: number;
   discoveries: number;
 };
-const rows: Row[] = [];
 
 function play(scenario: Row['scenario'], table: Row['table'], seed: number): Row {
   let dice = seed * 7919;
@@ -42,7 +43,7 @@ function play(scenario: Row['scenario'], table: Row['table'], seed: number): Row
   });
   s = apply(s, { type: 'CONFIRM_WAR_COUNCIL' });
   s = apply(s, { type: 'START_BATTLE' });
-  for (let step = 0; s.phase !== 'outcome' && step < 3000; step++) {
+  for (let step = 0; s.phase !== 'outcome' && step < 12000; step++) {
     const kryn = s.phase === 'battle_kryn_activation';
     if (kryn && s.specialOperationsRemaining > 0) {
       const op = ['break_the_ward', 'silence_the_guns'].find((id) => !operationReason(s, id));
@@ -92,34 +93,62 @@ function play(scenario: Row['scenario'], table: Row['table'], seed: number): Row
   };
 }
 
-const summary = [];
-for (const scenario of ['tutorial', 'shattered'] as const)
-  for (const table of ['fleet', 'party'] as const) {
-    const r = Array.from({ length: SEEDS }, (_, i) => play(scenario, table, i + 1));
-    rows.push(...r);
-    const count = (o: string) => r.filter((x) => x.outcome === o).length;
-    summary.push({
-      scenario,
-      table,
-      decisive: count('decisive_victory'),
-      partial: count('partial_victory'),
-      withdrawal: count('withdrawal'),
-      defeat: count('defeat'),
-      stalled: count('stalled'),
-      averageRounds: r.reduce((a, b) => a + b.rounds, 0) / SEEDS,
-      averageKrynSurvivors: r.reduce((a, b) => a + b.krynSurvivors, 0) / SEEDS,
-    });
-  }
-writeFileSync(
-  'docs/balance-results.json',
-  JSON.stringify(
-    {
-      method: `${SEEDS} seeds per row, utility bots on both sides, standard difficulty, reinforcement/sabotage/infiltration. Up to two operations are scripted as successes (partial every fourth seed). No DM overrides.`,
-      summary,
-      rows,
-    },
-    null,
-    2,
-  ),
-);
-console.table(summary);
+type Table = Row['table'];
+const summarize = (scenario: Row['scenario'], table: Table, r: Row[]) => {
+  const count = (o: string) => r.filter((x) => x.outcome === o).length;
+  const mean = (of: (x: Row) => number) => r.reduce((a, b) => a + of(b), 0) / r.length;
+  return {
+    scenario,
+    table,
+    decisive: count('decisive_victory'),
+    partial: count('partial_victory'),
+    withdrawal: count('withdrawal'),
+    defeat: count('defeat'),
+    stalled: count('stalled'),
+    averageRounds: mean((x) => x.rounds),
+    averageKrynSurvivors: mean((x) => x.krynSurvivors),
+  };
+};
+
+/** Each slice of seeds is played in its own process, since whole battles take a second or so. */
+const [, self, scenario, table, from, to] = process.argv;
+if (scenario) {
+  const rows: Row[] = [];
+  for (let seed = Number(from); seed <= Number(to); seed++)
+    rows.push(play(scenario as Row['scenario'], table as Table, seed));
+  process.stdout.write(JSON.stringify(rows));
+} else {
+  const run = promisify(execFile);
+  const slice = SEEDS / 2;
+  const groups = (['tutorial', 'shattered'] as const).flatMap((sc) =>
+    (['fleet', 'party'] as const).map((tb) => [sc, tb] as const),
+  );
+  const results = await Promise.all(
+    groups.map(async ([sc, tb]) => {
+      const parts = await Promise.all(
+        [0, 1].map((i) =>
+          run(
+            process.execPath,
+            ['--import', 'tsx', self, sc, tb, `${i * slice + 1}`, `${(i + 1) * slice}`],
+            { maxBuffer: 1e8 },
+          ),
+        ),
+      );
+      return parts.flatMap((p) => JSON.parse(p.stdout) as Row[]);
+    }),
+  );
+  const summary = groups.map(([sc, tb], i) => summarize(sc, tb, results[i]));
+  writeFileSync(
+    'docs/balance-results.json',
+    JSON.stringify(
+      {
+        method: `${SEEDS} seeds per row, default fleets, utility bots on both sides, initiative order, standard difficulty, reinforcement/sabotage/infiltration. Up to two raids are scripted as successes (partial every fourth seed). No DM overrides.`,
+        summary,
+        rows: results.flat(),
+      },
+      null,
+      2,
+    ),
+  );
+  console.table(summary);
+}
